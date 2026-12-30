@@ -52,20 +52,20 @@ internal class CockpitBackdropDrawable(private val p: Palette) : Drawable() {
         cachedW = w
         cachedH = h
         bgPaint.shader = LinearGradient(
-            0f, 0f, 0f, h.toFloat(),
+            0f, 0f, w.toFloat() * 0.85f, h.toFloat(),
             intArrayOf(p.bgTop, p.bgMid, p.bgBot),
-            floatArrayOf(0f, 0.5f, 1f),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP,
         )
         glowPaint.shader = RadialGradient(
-            w * 0.36f, h * 0.36f, w * 0.42f,
+            w * 0.72f, h * 0.25f, w * 0.48f,
             intArrayOf(p.glow, Color.TRANSPARENT),
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP,
         )
-        val g2 = if (p.isNight) 0x1A2A7BFF else 0x142563EB
+        val g2 = if (p.isNight) 0x181C82FF else 0x122B7CF6
         glow2Paint.shader = RadialGradient(
-            w * 0.92f, h * 0.88f, w * 0.30f,
+            w * 0.90f, h * 0.88f, w * 0.34f,
             intArrayOf(g2, Color.TRANSPARENT),
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP,
@@ -84,35 +84,6 @@ internal class CockpitBackdropDrawable(private val p: Palette) : Drawable() {
         canvas.drawRect(0f, 0f, w, h, bgPaint)
         canvas.drawRect(0f, 0f, w, h, glowPaint)
         canvas.drawRect(0f, 0f, w, h, glow2Paint)
-
-        // 顶部与底部仪表地平线弧
-        arcPaint.color = p.arc
-        arcPaint.strokeWidth = maxOf(1f, h * 0.0018f)
-        val cx = w * 0.60f
-        val topRx = w * 0.70f
-        val topRy = h * 0.58f
-        val topCy = -h * 0.47f
-        canvas.drawArc(cx - topRx, topCy - topRy, cx + topRx, topCy + topRy, 26f, 128f, false, arcPaint)
-
-        val botRx = w * 0.75f
-        val botRy = h * 0.58f
-        val botCy = h * 1.485f
-        canvas.drawArc(cx - botRx, botCy - botRy, cx + botRx, botCy + botRy, 206f, 128f, false, arcPaint)
-
-        // 底部 29 根微刻度
-        val majorColor = if (p.isNight) 0x4D7DD3FC else 0x420284C7
-        for (i in 0 until 29) {
-            val angle = (1.22 * PI + (i / 28.0) * (0.56 * PI)).toFloat()
-            val major = i % 7 == 0
-            val len = if (major) h * 0.015f else h * 0.0085f
-            val x1 = cx + cos(angle) * botRx
-            val y1 = botCy + sin(angle) * botRy
-            val x2 = cx + cos(angle) * (botRx - len)
-            val y2 = botCy + sin(angle) * (botRy - len)
-            tickPaint.color = if (major) majorColor else p.arc
-            tickPaint.strokeWidth = if (major) 1.6f else 1f
-            canvas.drawLine(x1, y1, x2, y2, tickPaint)
-        }
         canvas.restore()
     }
 
@@ -128,25 +99,27 @@ internal class CockpitBackdropDrawable(private val p: Palette) : Drawable() {
     override fun getOpacity(): Int = PixelFormat.OPAQUE
 }
 
-/** 斜切玻璃卡片背景：半透明底 + 细描边 + 顶部微弱高光线。 */
-internal fun cockpitCard(p: Palette, radiusPx: Float, strokeW: Int = 1): Drawable {
-    val body = GradientDrawable().apply {
-        setColor(p.card)
+/** 斜切磨砂玻璃卡片背景：顶底柔光渐变 + 细描边 + 顶部微弱高光线。 */
+internal fun cockpitCard(p: Palette, radiusPx: Float, strokeW: Int = 2): Drawable {
+    val body = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(p.cardTop, p.cardBot),
+    ).apply {
         cornerRadius = radiusPx
         if (strokeW > 0) setStroke(strokeW, p.cardBorder)
     }
     val bevel = GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(p.cardBevel, Color.TRANSPARENT),
+        intArrayOf(withAlpha(p.cardBevel, if (p.isNight) 0x1E else 0xA0), Color.TRANSPARENT),
     ).apply {
         cornerRadius = radiusPx
     }
     return LayerDrawable(arrayOf(body, bevel)).apply {
-        setLayerInset(1, strokeW, strokeW, strokeW, (radiusPx * 1.4f).toInt())
+        setLayerInset(1, strokeW, strokeW, strokeW, (radiusPx * 1.5f).toInt())
     }
 }
 
-/** 对角线渐变圆角矩形（用于冰蓝主按钮、激活指示条等）。 */
+/** 对角线渐变圆角矩形（用于亮蓝主按钮、导航胶囊等）。 */
 internal fun cockpitGradient(c1: Int, c2: Int, radiusPx: Float, strokeW: Int = 0, stroke: Int = 0): GradientDrawable =
     GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(c1, c2)).apply {
         cornerRadius = radiusPx
@@ -157,7 +130,7 @@ internal fun cockpitGradient(c1: Int, c2: Int, radiusPx: Float, strokeW: Int = 0
  * 轻量级时钟文本：不依赖 TextClock（规避 API 25 / Robolectric 环境下 Settings.System Shadow 异常）。
  * 只在窗口附着期间每 30 秒刷新一次，脱离窗口自动停止。
  */
-internal class CockpitClockView(ctx: Context) : TextView(ctx) {
+internal class CockpitClockView(ctx: Context, sizeDp: Float = 28f) : TextView(ctx) {
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -167,10 +140,11 @@ internal class CockpitClockView(ctx: Context) : TextView(ctx) {
     }
 
     init {
-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeDp)
         typeface = weight(600)
         includeFontPadding = false
         maxLines = 1
+        letterSpacing = -0.015f
         fontFeatureSettings = "tnum"
         updateClock()
     }

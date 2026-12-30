@@ -317,7 +317,7 @@ fun quickSheet(a: MainActivity): View {
     val foot = a.row(16)
     foot.add(a.btn("全部设置", R.drawable.ic_sliders) {
         a.hideProjection()
-        a.show(1)
+        a.show(MainActivity.BASE_PAGE)
     }, WRAP, 64)
     foot.space()
     var armed = false

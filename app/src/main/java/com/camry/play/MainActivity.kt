@@ -7,25 +7,27 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.graphics.Color
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.camry.play.ui.CockpitBackdropDrawable
 import com.camry.play.ui.CockpitClockView
-import com.camry.play.ui.Btn
+import com.camry.play.ui.DayNightBtnView
+import com.camry.play.ui.GridDotsView
 import com.camry.play.ui.MATCH
 import com.camry.play.ui.Page
 import com.camry.play.ui.Projection
+import com.camry.play.ui.StatusBarIconsView
 import com.camry.play.ui.Theme
 import com.camry.play.ui.WRAP
 import com.camry.play.ui.add
+import com.camry.play.ui.basePage
 import com.camry.play.ui.box
-import com.camry.play.ui.btn
-import com.camry.play.ui.cockpitCard
 import com.camry.play.ui.cockpitGradient
 import com.camry.play.ui.col
-import com.camry.play.ui.commonPage
 import com.camry.play.ui.connectPage
 import com.camry.play.ui.debugPage
 import com.camry.play.ui.displayPage
@@ -40,24 +42,21 @@ import com.camry.play.ui.put
 import com.camry.play.ui.quickSheet
 import com.camry.play.ui.row
 import com.camry.play.ui.space
-import com.camry.play.ui.basePage
 import com.camry.play.ui.weight
 import com.camry.play.ui.withAlpha
-import android.graphics.drawable.LayerDrawable
 
 /**
- * 唯一的 Activity。三层：应用界面（左侧列表 + 当前页）、投屏画面、盖在最上面的面板。
+ * 唯一的 Activity。三层：应用界面（左侧 160dp 窄栏 + 极简顶栏 + 当前页）、投屏画面、盖在最上面的面板。
  * 换页、开关面板都只是换 View，不动投屏的 Surface。
  */
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var shell: View? = null
     private var content: FrameLayout? = null
+    private var backPill: View? = null
     private var title: TextView? = null
     private var headRight: FrameLayout? = null
-    private var enter: Btn? = null
-    private var status: TextView? = null
-    private var statusDot: View? = null
+    private var moreLabel: TextView? = null
     private val items = arrayOfNulls<LinearLayout>(PAGES.size)
 
     private lateinit var projection: Projection
@@ -239,54 +238,74 @@ class MainActivity : Activity() {
         window.setBackgroundDrawable(box(c.bg))
         shell?.let { root.removeView(it) }
 
-        val side = col()
+        val hasDebug = BuildConfig.DEBUG_PAGE
+        val pillH = if (hasDebug) 58 else 68
+        val pillGap = if (hasDebug) 8 else 10
+        val pillRad = if (hasDebug) 20 else 24
+        val iconSz = if (hasDebug) 20 else 22
+        val textSz = if (hasDebug) 19 else 20
+        val divMt = if (hasDebug) 28 else 24
+
+        val side = col(gravity = Gravity.CENTER_HORIZONTAL)
         side.setBackgroundColor(c.sideBg)
-        side.setPadding(dp(18), dp(18), dp(16), dp(18))
-        val brand = row(10)
-        brand.setPadding(dp(10), 0, dp(8), 0)
-        val badge = FrameLayout(this).apply {
-            background = cockpitGradient(c.ac, c.ac2, dp(9).toFloat())
-            put(icon(R.drawable.ic_cast, c.acTx), 18, 18, Gravity.CENTER)
+        side.setPadding(dp(12), dp(20), dp(12), dp(22))
+        val clock = CockpitClockView(this, 28f).apply {
+            setTextColor(c.tx)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, 0, 0)
         }
-        brand.add(badge, 32, 32)
-        val brandText = col(1)
-        brandText.add(label("CamryPlay", 18, c.tx, 600))
-        brandText.add(label("冰蓝驾驶舱", 12, c.ac, 500))
-        brand.add(brandText, 0, WRAP, 1f)
-        brand.add(CockpitClockView(this).apply { setTextColor(c.mu) })
-        side.add(brand, MATCH, 40, mb = 8)
-        side.add(View(this).apply { setBackgroundColor(c.ln) }, MATCH, maxOf(1, dp(1)), mb = 10)
+        side.add(clock, MATCH, 36, mb = 34)
+
+        var lastVisible = 0
+        for (i in PAGES.indices) if (i != DEBUG_PAGE || hasDebug) lastVisible = i
         for (i in PAGES.indices) {
-            val item = row(14)
-            item.setPadding(dp(16), 0, dp(14), 0)
-            item.add(icon(ICONS[i]), 24, 24)
-            item.add(label(PAGES[i], 22))
+            val item = row(13)
+            item.setPadding(dp(17), 0, dp(12), 0)
+            item.add(icon(ICONS[i]), iconSz, iconSz)
+            item.add(label(PAGES[i], textSz, c.tx, 500))
             item.setOnClickListener { show(i) }
-            items[i] = side.add(item, MATCH, 50, mb = 2)
-            // 打包时加 -PdebugPage=false 的安装包不列「调试」页
-            if (i == DEBUG_PAGE && !BuildConfig.DEBUG_PAGE) item.visibility = View.GONE
+            val mb = if (i == lastVisible) 0 else pillGap
+            items[i] = side.add(item, MATCH, pillH, mb = mb)
+            if (i == DEBUG_PAGE && !hasDebug) item.visibility = View.GONE
         }
-        side.space()
-        val st = row(8)
-        st.background = cockpitCard(c, dp(12).toFloat())
-        st.setPadding(dp(12), dp(11), dp(12), dp(11))
-        statusDot = st.add(View(this), 10, 10)
-        status = st.add(label("", 19, c.tx, 600), 0, WRAP, 1f)
-        side.add(st, MATCH, WRAP, mb = 10)
-        enter = side.add(btn("进入投屏", R.drawable.ic_cast, Btn.OFF) { showProjection() }, MATCH, 58)
-        enter!!.setPadding(0, 0, 0, 0)
+
+        side.add(View(this).apply { setBackgroundColor(c.sideLine) }, MATCH, maxOf(1, dp(1)), mt = divMt)
+        val moreBtn = col(5, Gravity.CENTER).apply {
+            background = pressable(0, 18)
+            add(GridDotsView(this@MainActivity), 30, 30)
+            moreLabel = add(label("更多", 18, withAlpha(c.tx, 0xDC), 500))
+            setOnClickListener {
+                if (Session.state == Session.CONNECTED) showProjection() else Link.retry(this@MainActivity)
+            }
+        }
+        side.add(moreBtn, MATCH, 126)
 
         val main = col()
-        main.setPadding(dp(32), dp(26), dp(60), dp(28))
-        val head = row(gravity = Gravity.TOP)
-        title = head.add(label("", 40, weight = 600), 0, WRAP, 1f)
-        headRight = head.add(FrameLayout(this))
-        main.add(head, MATCH, 80)
+        main.setPadding(dp(22), dp(14), dp(28), dp(22))
+        val head = row(12, Gravity.CENTER_VERTICAL)
+        backPill = row(6, Gravity.CENTER_VERTICAL).apply {
+            background = pressable(c.pillBg, 17, 1, c.pillBorder)
+            setPadding(dp(14), 0, dp(16), 0)
+            add(label("‹ 返回首页", 15, c.tx, 600))
+            setOnClickListener { show(HOME_PAGE) }
+        }
+        head.add(backPill!!, WRAP, 34)
+        title = head.add(label("", 22, c.tx, 600), ml = 4)
+        head.space()
+        headRight = head.add(FrameLayout(this), mr = 8)
+        head.add(StatusBarIconsView(this), WRAP, 24)
+        val themeBtn = DayNightBtnView(this, c.isNight).apply {
+            setOnClickListener {
+                Prefs[Prefs.APPEARANCE] = if (c.isNight) 1 else 2
+            }
+        }
+        head.add(themeBtn, 34, 34, ml = 12)
+        main.add(head, MATCH, 44, mb = 14)
         content = main.add(FrameLayout(this), MATCH, 0, 1f)
 
         val s = row(gravity = Gravity.FILL_VERTICAL)
         s.background = CockpitBackdropDrawable(c)
-        s.add(side, 276, MATCH)
+        s.add(side, 160, MATCH)
         s.add(View(this).apply { setBackgroundColor(c.sideLine) }, maxOf(1, dp(1)), MATCH)
         s.add(main, 0, MATCH, 1f)
         s.visibility = if (projection.active) View.GONE else View.VISIBLE
@@ -296,40 +315,39 @@ class MainActivity : Activity() {
         show(page)
     }
 
-    /** 切到第 [i] 页：连接、常用、显示、导航、媒体、基础、调试、日志。 */
+    /** 切到第 [i] 页：首页、导航、媒体、显示、设置、诊断、调试。 */
     fun show(i: Int) {
         val c = Theme.c
-        page = i
+        val hasDebug = BuildConfig.DEBUG_PAGE
+        val pillRad = if (hasDebug) 20 else 24
+        page = i.coerceIn(0, PAGES.lastIndex)
         for (k in items.indices) {
             val item = items[k] ?: continue
-            val on = k == i
-            item.background = if (on) {
-                val pill = box(c.acSoft, dp(12).toFloat(), maxOf(1, dp(1)), withAlpha(c.ac, 0x45))
-                val bar = cockpitGradient(c.ac, c.ac2, dp(3).toFloat())
-                LayerDrawable(arrayOf(pill, bar)).apply {
-                    setLayerInset(1, 0, dp(12), dp(238), dp(12))
-                }
-            } else pressable(0, 12)
-            (item.getChildAt(0) as android.widget.ImageView).setColorFilter(if (on) c.ac else c.mu)
+            val on = k == page
+            item.background = if (on) cockpitGradient(c.ac, c.ac2, dp(pillRad).toFloat()) else pressable(0, pillRad)
+            (item.getChildAt(0) as ImageView).setColorFilter(if (on) Color.WHITE else withAlpha(c.tx, 0xDF))
             val t = item.getChildAt(1) as TextView
-            t.setTextColor(if (on) c.tx else c.mu)
-            t.typeface = weight(if (on) 600 else 400)
+            t.setTextColor(if (on) Color.WHITE else withAlpha(c.tx, 0xE0))
+            t.typeface = weight(if (on) 600 else 500)
         }
-        val p: Page = when (i) {
-            0 -> connectPage(this)
-            1 -> commonPage(this)
-            2 -> displayPage(this)
-            3 -> naviPage(this)
-            4 -> mediaPage(this)
-            5 -> basePage(this)
-            6 -> debugPage(this)
-            else -> logPage(this)
+        val p: Page = when (page) {
+            HOME_PAGE -> connectPage(this)
+            NAVI_PAGE -> naviPage(this)
+            MEDIA_PAGE -> mediaPage(this)
+            DISPLAY_PAGE -> displayPage(this)
+            BASE_PAGE -> basePage(this)
+            LOG_PAGE -> logPage(this)
+            else -> debugPage(this)
         }
-        title!!.text = PAGES[i]
+        val sub = page != HOME_PAGE
+        backPill?.visibility = if (sub) View.VISIBLE else View.GONE
+        title?.visibility = if (sub) View.VISIBLE else View.GONE
+        title?.text = PAGES[page]
         headRight!!.removeAllViews()
-        if (p.right != null) headRight!!.addView(p.right)
+        headRight!!.visibility = if (p.right != null && sub) View.VISIBLE else View.GONE
+        if (p.right != null && sub) headRight!!.addView(p.right)
         content!!.removeAllViews()
-        content!!.addView(if (i == LOG_PAGE) p.content else scroll(p.content), FrameLayout.LayoutParams(MATCH, MATCH))
+        content!!.addView(if (page == LOG_PAGE) p.content else scroll(p.content), FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
     /** 一屏放不下（比如显示着顶栏）时能上下滑；放得下时和直接放进去一样。日志页自己是列表，不用包。 */
@@ -341,16 +359,8 @@ class MainActivity : Activity() {
     }
 
     private fun sessionChanged() {
-        val c = Theme.c
         val on = Session.state == Session.CONNECTED
-        enter?.set("进入投屏", R.drawable.ic_cast, if (on) Btn.PRI else Btn.OFF)
-        enter?.setPadding(0, 0, 0, 0)
-        status?.text = when (Session.state) {
-            Session.CONNECTED -> Session.phone      // 这一栏窄，只放得下手机名；有线还是无线，连接页上写着
-            Session.CONNECTING -> "连接中"
-            else -> "未连接"
-        }
-        statusDot?.background = box(if (on) c.ok else if (Session.state == Session.CONNECTING) c.ac else c.off, dp(5).toFloat())
+        moreLabel?.text = if (on) "投屏" else "更多"
         // 断开了就离开投屏画面，回到应用。
         if (!on && projection.active) hideProjection()
         // 刚连上、界面就在前面：进投屏。平时是第一帧画出来时切的（Cast.onShow），但画面比解码器先到的话
@@ -404,14 +414,17 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        val PAGES = arrayOf("连接", "常用", "显示", "导航", "媒体", "基础", "调试", "日志")
+        val PAGES = arrayOf("首页", "导航", "媒体", "显示", "设置", "诊断", "调试")
         val ICONS = intArrayOf(
-            R.drawable.ic_link, R.drawable.ic_star, R.drawable.ic_screen, R.drawable.ic_nav, R.drawable.ic_music,
+            R.drawable.ic_home, R.drawable.ic_nav, R.drawable.ic_music, R.drawable.ic_screen,
             R.drawable.ic_sliders, R.drawable.ic_pulse, R.drawable.ic_log,
         )
-        const val MEDIA_PAGE = 4
-        const val BASE_PAGE = 5
+        const val HOME_PAGE = 0
+        const val NAVI_PAGE = 1
+        const val MEDIA_PAGE = 2
+        const val DISPLAY_PAGE = 3
+        const val BASE_PAGE = 4
+        const val LOG_PAGE = 5
         const val DEBUG_PAGE = 6
-        const val LOG_PAGE = 7
     }
 }

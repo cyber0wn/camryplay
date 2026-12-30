@@ -27,6 +27,7 @@ import kotlin.math.sin
  * 8 颗轨道光粒、里程碑扩散波、斜切高光徽章（CarPlay / 成功勾 / 异常叹号）。
  */
 internal class ConnectionHaloView(context: Context) : View(context) {
+    var drawCenterBadge = true
     private var p = Theme.c
     private var targetProgress = 0f
     private var displayProgress = 0f
@@ -252,7 +253,7 @@ internal class ConnectionHaloView(context: Context) : View(context) {
         if (size <= 4f) return
         ensureShaders(size)
 
-        val s = size / 216f
+        val s = size / (if (drawCenterBadge) 216f else 192f)
         val cx = w / 2f
         val cy = h / 2f
         val t = animClockSec
@@ -293,13 +294,16 @@ internal class ConnectionHaloView(context: Context) : View(context) {
         // 4. 60 刻度扫光表圈
         val sweep = (t * if (spinning) 1.85f else 0.45f) % (2f * PI.toFloat())
         val baseTickColor = if (p.isNight) 0xFF9BC8F5.toInt() else 0xFF2563EB.toInt()
+        val rOuter = if (drawCenterBadge) 94f * s else 93f * s
+        val rMajorIn = if (drawCenterBadge) 85f * s else 84f * s
+        val rMinorIn = if (drawCenterBadge) 89f * s else 87.5f * s
+        val ringR = if (drawCenterBadge) 74f * s else 80f * s
         for (i in 0 until 60) {
             val ang = tickAngles[i]
             val delta = abs(atan2(sin(ang - sweep), cos(ang - sweep)))
             val boost = (1f - delta / 0.72f).coerceIn(0f, 1f)
             val major = i % 5 == 0
-            val rOuter = 94f * s
-            val rInner = (if (major) 85f else 89f) * s
+            val rInner = if (major) rMajorIn else rMinorIn
             val baseA = if (major) 0.34f else 0.15f
             val alpha = ((baseA + boost * 0.55f) * 255f).toInt().coerceIn(0, 255)
             strokePaint.color = withAlpha(if (boost > 0.2f) accent else baseTickColor, alpha)
@@ -315,20 +319,22 @@ internal class ConnectionHaloView(context: Context) : View(context) {
         strokePaint.shader = null
         strokePaint.color = withAlpha(accent, if (p.isNight) 0x24 else 0x22)
         strokePaint.strokeWidth = 7f * s
-        canvas.drawCircle(cx, cy, 74f * s, strokePaint)
+        canvas.drawCircle(cx, cy, ringR, strokePaint)
 
         // 6. 反向虚线雷达弧
-        canvas.save()
-        canvas.rotate(-t * (if (spinning) 62f else 15f), cx, cy)
-        radarPaint.color = withAlpha(accent, if (p.isNight) 0x5E else 0x47)
-        radarPaint.strokeWidth = 1.6f * s
-        canvas.drawCircle(cx, cy, 62f * s, radarPaint)
-        canvas.restore()
+        if (drawCenterBadge) {
+            canvas.save()
+            canvas.rotate(-t * (if (spinning) 62f else 15f), cx, cy)
+            radarPaint.color = withAlpha(accent, if (p.isNight) 0x5E else 0x47)
+            radarPaint.strokeWidth = 1.6f * s
+            canvas.drawCircle(cx, cy, 62f * s, radarPaint)
+            canvas.restore()
+        }
 
         // 7. 渐变进度弧 + 尖端四角星芒
         val prog = displayProgress.coerceIn(0f, 1f)
         if (prog > 0.01f) {
-            val r = 74f * s
+            val r = ringR
             arcRect.set(cx - r, cy - r, cx + r, cy + r)
             strokePaint.shader = null
             strokePaint.color = withAlpha(accent, if (p.isNight) 0x40 else 0x28)
@@ -368,6 +374,8 @@ internal class ConnectionHaloView(context: Context) : View(context) {
             paint.color = withAlpha(if (i % 3 == 0) Color.WHITE else accent, alpha)
             canvas.drawCircle(cx + cos(ang) * rad, cy + sin(ang) * rad, (if (i % 2 == 0) 2.1f else 1.5f) * s, paint)
         }
+
+        if (!drawCenterBadge) return
 
         // 9. 中心斜切圆角方徽章
         val half = 37f * s

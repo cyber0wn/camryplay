@@ -61,6 +61,8 @@ object Car : HudFeed.Out {
     var title = ""
     var artist = ""
     var album = ""
+    var playing = false
+    var onTrack: Runnable? = null
 
     /** 调试页能发的几种转向，和它们对应的手机动作编号。 */
     val TURNS = arrayOf("左转", "右转", "直行", "掉头", "环岛", "到达")

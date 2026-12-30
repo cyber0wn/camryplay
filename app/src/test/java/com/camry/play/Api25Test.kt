@@ -33,8 +33,8 @@ class Api25Test {
     fun everyScreenBuildsOnApi25() {
         for (state in arrayOf("idle", "run", "fail", "ok")) open("demo" to state, "night" to 1)
         for (sheet in arrayOf("phones", "export", "quick")) open("demo" to "ok", "sheet" to sheet)
-        for (page in 1..7) open("demo" to "ok", "page" to page, "logs" to "1", "key" to 1)
-        for (tab in 0..2) open("demo" to "ok", "page" to 6, "tab" to tab)
+        for (page in 1..6) open("demo" to "ok", "page" to page, "logs" to "1", "key" to 1)
+        for (tab in 0..2) open("demo" to "ok", "page" to MainActivity.DEBUG_PAGE, "tab" to tab)
     }
 
     @Test
@@ -46,7 +46,7 @@ class Api25Test {
             a.window.decorView.findViewsWithText(out, text, android.view.View.FIND_VIEWS_WITH_TEXT)
             return (out.firstOrNull()?.parent as android.view.View?)
         }
-        find("断开连接")!!.performClick()
+        find("断开")!!.performClick()
         assertEquals(Session.CONNECTED, Session.state)   // 点一次只是变成「确认断开」
         find("确认断开")!!.performClick()
         assertEquals(Session.IDLE, Session.state)
@@ -59,7 +59,7 @@ class Api25Test {
 
     @Test
     fun rebootNeedsTwoTaps() {
-        val controller = Robolectric.buildActivity(MainActivity::class.java, Intent().putExtra("demo", "ok").putExtra("page", 6).putExtra("tab", 0)).setup()
+        val controller = Robolectric.buildActivity(MainActivity::class.java, Intent().putExtra("demo", "ok").putExtra("page", MainActivity.DEBUG_PAGE).putExtra("tab", 0)).setup()
         val a = controller.get()
         val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
         fun find(text: String): android.view.View? {

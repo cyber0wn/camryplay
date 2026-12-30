@@ -63,6 +63,12 @@ object Demo {
                     Link.phones.add(Phone(PHONE, "00:00:00:00:00:01", System.currentTimeMillis()))
                     Link.phones.add(Phone("iPhone 13", "00:00:00:00:00:02", System.currentTimeMillis() - 3 * 86400000L))
                 }
+                if (Car.title.isEmpty()) {
+                    Car.title = "海边的周末"
+                    Car.artist = "木吉他合集"
+                    Car.album = "夏日公路"
+                    Car.playing = true
+                }
             }
         }
         if (i.getStringExtra("demo")?.startsWith("usb") == true) {
@@ -78,6 +84,12 @@ object Demo {
                     Session.stageDone(now + 1340)
                     Session.stageDone(now + 1830)
                     Session.stageDone(now + 3070)
+                    if (Car.title.isEmpty()) {
+                        Car.title = "海边的周末"
+                        Car.artist = "木吉他合集"
+                        Car.album = "夏日公路"
+                        Car.playing = true
+                    }
                 }
             }
         }

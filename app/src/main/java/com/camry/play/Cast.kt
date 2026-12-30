@@ -464,6 +464,8 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
             Car.title = title
             Car.artist = artist
             Car.album = album
+            Car.playing = playing
+            Car.onTrack?.run()
             val sings = lyrics.track(title, artist, album, duration, playing, SystemClock.uptimeMillis(), elapsed)
             if (lyrics.lost != astray) {
                 astray = lyrics.lost

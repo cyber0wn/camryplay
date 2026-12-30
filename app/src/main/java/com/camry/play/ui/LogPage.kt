@@ -77,17 +77,25 @@ fun logPage(a: MainActivity): Page {
     }
     val onLog = Runnable { if (!paused) load() }
 
+    val timelineCard = a.col(6).apply {
+        background = cockpitCard(c, a.dp(18).toFloat())
+        setPadding(a.dp(18), a.dp(10), a.dp(18), a.dp(8))
+        add(a.label("连接阶段耗时（按实测比例 · 单段上限 50%）", 14, c.mu, 500))
+        add(Timeline(a), MATCH, WRAP)
+    }
     val listCard = android.widget.FrameLayout(a).apply {
         background = cockpitCard(c, a.dp(16).toFloat())
         setPadding(a.dp(18), a.dp(8), a.dp(18), a.dp(8))
         addView(list, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
     }
     val body = a.col()
+    body.add(timelineCard, MATCH, WRAP, mb = 12)
     body.add(listCard, MATCH, 0, 1f)
     val foot = a.row()
-    foot.add(a.label("调试模式", 22, c.mu))
-    foot.add(a.toggle(Prefs.DEBUG), ml = 14)
-    foot.add(counts, 0, WRAP, 1f, ml = 24)
+    foot.add(a.label("调试模式", 20, c.mu))
+    foot.add(a.toggle(Prefs.DEBUG), ml = 12)
+    foot.add(counts, 0, WRAP, 1f, ml = 20)
+    foot.add(a.label(com.camry.play.BuildConfig.VERSION_NAME, 16, c.mu), mr = 14)
     val pause = a.btn("暂停", R.drawable.ic_pause)
     pause.setOnClickListener {
         paused = !paused

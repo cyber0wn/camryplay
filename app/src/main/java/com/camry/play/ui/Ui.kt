@@ -47,10 +47,17 @@ fun Context.pressable(color: Int, radius: Int = 12, strokeW: Int = 0, stroke: In
     return RippleDrawable(ColorStateList.valueOf(Theme.c.press), box(color, r, dp(strokeW), stroke), box(Color.WHITE, r))
 }
 
-/** 可按的渐变底：用于冰蓝驾驶舱主操作按钮。 */
+/** 可按的渐变底：用于亮蓝主操作按钮。 */
 fun Context.pressableGradient(c1: Int, c2: Int, radius: Int = 12, strokeW: Int = 0, stroke: Int = 0): Drawable {
     val r = dp(radius).toFloat()
     return RippleDrawable(ColorStateList.valueOf(Theme.c.press), cockpitGradient(c1, c2, r, dp(strokeW), stroke), box(Color.WHITE, r))
+}
+
+/** 可按的高光白卡底：用于首页 3×2 卡片与胶囊交互区。 */
+internal fun Context.pressableCard(p: Palette, radiusDp: Int = 23): Drawable {
+    val r = dp(radiusDp).toFloat()
+    val strokeW = maxOf(1, (1.5f * resources.displayMetrics.density).toInt())
+    return RippleDrawable(ColorStateList.valueOf(p.press), cockpitCard(p, r, strokeW), box(Color.WHITE, r))
 }
 
 private val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -206,17 +213,11 @@ class Toggle(ctx: Context, on: Boolean, private val onChange: (Boolean) -> Unit)
         val w = width.toFloat()
         trackRect.set(0f, 0f, w, h)
         if (on) {
-            paint.shader = android.graphics.LinearGradient(
-                0f, 0f, w, h, t.ac, t.ac2, android.graphics.Shader.TileMode.CLAMP,
-            )
+            paint.color = t.ok
             c.drawRoundRect(trackRect, h / 2, h / 2, paint)
-            paint.shader = null
         } else {
-            paint.color = t.ctl2
+            paint.color = t.off
             c.drawRoundRect(trackRect, h / 2, h / 2, paint)
-            strokePaint.color = t.cardBorder
-            strokePaint.strokeWidth = maxOf(1f, d)
-            c.drawRoundRect(d / 2f, d / 2f, w - d / 2f, h - d / 2f, h / 2, h / 2, strokePaint)
         }
         paint.color = Color.WHITE
         val r = 16.5f * d
@@ -224,7 +225,7 @@ class Toggle(ctx: Context, on: Boolean, private val onChange: (Boolean) -> Unit)
     }
 }
 
-/** 几选一。 */
+/** 几选一：参考图圆角胶囊底槽 + 亮蓝实心选中项。 */
 class Segmented(ctx: Context, labels: Array<String>, sel: Int, itemW: Int = 0, private val onSel: (Int) -> Unit) : LinearLayout(ctx) {
     var sel = sel
         set(v) {
@@ -233,14 +234,17 @@ class Segmented(ctx: Context, labels: Array<String>, sel: Int, itemW: Int = 0, p
         }
 
     init {
-        dividerDrawable = GradientDrawable().apply { setSize(ctx.dp(6), 0) }
+        val p = ctx.dp(4)
+        setPadding(p, p, p, p)
+        background = box(Theme.c.ctl, ctx.dp(14).toFloat())
+        dividerDrawable = GradientDrawable().apply { setSize(ctx.dp(4), 0) }
         showDividers = SHOW_DIVIDER_MIDDLE
         for (i in labels.indices) {
-            val t = ctx.label(labels[i], 22)
+            val t = ctx.label(labels[i], 20)
             t.gravity = Gravity.CENTER
             if (itemW == 0) {
-                t.minWidth = ctx.dp(104)
-                t.setPadding(ctx.dp(22), 0, ctx.dp(22), 0)
+                t.minWidth = ctx.dp(88)
+                t.setPadding(ctx.dp(18), 0, ctx.dp(18), 0)
             }
             t.setOnClickListener {
                 if (this.sel != i) {
@@ -248,24 +252,20 @@ class Segmented(ctx: Context, labels: Array<String>, sel: Int, itemW: Int = 0, p
                     onSel(i)
                 }
             }
-            addView(t, LayoutParams(if (itemW == 0) WRAP else ctx.dp(itemW), ctx.dp(60)))
+            addView(t, LayoutParams(if (itemW == 0) WRAP else ctx.dp(itemW), ctx.dp(46)))
         }
         paint()
     }
 
     private fun paint() {
         val c = Theme.c
+        background = box(c.ctl, context.dp(14).toFloat())
         for (i in 0 until childCount) {
             val t = getChildAt(i) as TextView
             val on = i == sel
-            t.background = context.pressable(
-                if (on) c.acSoft else c.ctl,
-                11,
-                1,
-                if (on) withAlpha(c.ac, 0x70) else c.cardBorder,
-            )
-            t.setTextColor(if (on) c.selTx else c.tx)
-            t.typeface = weight(if (on) 600 else 400)
+            t.background = if (on) context.pressable(c.ac, 10) else context.pressable(0, 10)
+            t.setTextColor(if (on) c.acTx else c.tx)
+            t.typeface = weight(if (on) 600 else 500)
         }
     }
 }

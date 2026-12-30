@@ -105,7 +105,7 @@ class ScreensTest {
         Prefs[Prefs.DEBUG] = 1
         Logs.clear()
         Logs.core("第一行")
-        a.show(7)
+        a.show(MainActivity.LOG_PAGE)
         val main = shadowOf(Looper.getMainLooper())
         main.idleFor(Duration.ofSeconds(1))
         val list = find(a.window.decorView)!!
@@ -142,10 +142,12 @@ class ScreensTest {
         return find(a.window.decorView)!!
     }
 
-    /** 整屏时除了「导航」「媒体」「基础」（行数多，要滑）每一页都放得下，不会滑。 */
+    /** 整屏时除了「导航」「媒体」「设置」（行数多，要滑）每一页都放得下，不会滑。 */
     @Test
     fun pagesFitOnTheFullScreen() {
-        for (p in 0..6) if (p !in 3..5) assertFalse("第 $p 页", scroller(p).canScrollVertically(1))
+        for (p in intArrayOf(MainActivity.HOME_PAGE, MainActivity.DISPLAY_PAGE, MainActivity.DEBUG_PAGE)) {
+            assertFalse("第 $p 页", scroller(p).canScrollVertically(1))
+        }
     }
 
     /** 矮一截（显示着顶栏）时放不下的页能滑到底，最后一行露全。 */
@@ -153,7 +155,7 @@ class ScreensTest {
     @Config(qualifiers = "w1280dp-h649dp-land-mdpi")
     fun tallPageScrollsToTheEnd() {
         // 「媒体」页音源名关着时少一行图标，放得下，不用滑
-        for (p in intArrayOf(3, 5)) {
+        for (p in intArrayOf(MainActivity.NAVI_PAGE, MainActivity.BASE_PAGE)) {
             val s = scroller(p)
             assertTrue("第 $p 页 ${s.getChildAt(0).height} / ${s.height}", s.canScrollVertically(1))
             s.scrollTo(0, 10000)
@@ -339,22 +341,20 @@ class ScreensTest {
         assertFalse(active(b))
     }
 
-    /** 不滑就该放得下的页（「导航」「媒体」「基础」要滑，见 [tallPageScrollsToTheEnd]）：显示着顶栏（车机上 71 像素）时最后一行也要整行看得见。 */
+    /** 不滑就该放得下的页（「导航」「媒体」「设置」要滑，见 [tallPageScrollsToTheEnd]）：显示着顶栏（车机上 71 像素）时最后一行也要整行看得见。 */
     @Test
     fun longPagesFitUnderTheTopBar() {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         MainActivity::class.java.getDeclaredField("topBar").apply { isAccessible = true }.setInt(a, 71)
         Prefs[Prefs.TOP_BAR] = 1
         val page = MainActivity::class.java.getDeclaredField("content").apply { isAccessible = true }.get(a) as ViewGroup
-        for ((i, h) in listOf(1 to 84, 2 to 72)) {
-            a.show(i)
-            shadowOf(Looper.getMainLooper()).idle()
-            val rows = (page.getChildAt(0) as ScrollView).getChildAt(0) as ViewGroup
-            val last = rows.getChildAt(rows.childCount - 1)
-            assertEquals(720 - 71 - 26 - 28 - 80, page.height)
-            assertEquals("第 $i 页最后一行没被压扁", h, last.height)
-            assertTrue("第 $i 页最后一行到 ${last.bottom}，只有 ${page.height}", last.bottom <= page.height)
-        }
+        a.show(MainActivity.DISPLAY_PAGE)
+        shadowOf(Looper.getMainLooper()).idle()
+        val rows = (page.getChildAt(0) as ScrollView).getChildAt(0) as ViewGroup
+        val last = rows.getChildAt(rows.childCount - 1)
+        assertEquals(720 - 71 - 14 - 44 - 14 - 22, page.height)
+        assertEquals("显示页最后一行没被压扁", 72, last.height)
+        assertTrue("显示页最后一行到 ${last.bottom}，只有 ${page.height}", last.bottom <= page.height)
         Prefs[Prefs.TOP_BAR] = 0
     }
 
@@ -369,14 +369,14 @@ class ScreensTest {
             shot("phones-$t", "demo" to "ok", "night" to night, "sheet" to "phones")
             for (d in listOf("idle", "run", "fail", "ok")) shot("usb-$d-$t", "demo" to "usb-$d", "night" to night)
             shot("usb-phones-$t", "demo" to "usb-ok", "night" to night, "sheet" to "phones")
-            for (p in 1..5) shot("settings$p-$t", "demo" to "ok", "night" to night, "page" to p, "key" to 1)
-            for (tab in 0..2) shot("debug$tab-$t", "demo" to "ok", "night" to night, "tab" to tab, "page" to 6, "key" to 1)
-            shot("debug-reboot-$t", "demo" to "ok", "night" to night, "tab" to 0, "page" to 6, tap = "重启车机")
+            for (p in 1..4) shot("settings$p-$t", "demo" to "ok", "night" to night, "page" to p, "key" to 1)
+            for (tab in 0..2) shot("debug$tab-$t", "demo" to "ok", "night" to night, "tab" to tab, "page" to MainActivity.DEBUG_PAGE, "key" to 1)
+            shot("debug-reboot-$t", "demo" to "ok", "night" to night, "tab" to 0, "page" to MainActivity.DEBUG_PAGE, tap = "重启车机")
             Prefs[Prefs.DEBUG] = 1
-            shot("logs-$t", "demo" to "ok", "night" to night, "page" to 7, "logs" to "1")
-            shot("export-$t", "demo" to "ok", "night" to night, "page" to 7, "sheet" to "export")
+            shot("logs-$t", "demo" to "ok", "night" to night, "page" to MainActivity.LOG_PAGE, "logs" to "1")
+            shot("export-$t", "demo" to "ok", "night" to night, "page" to MainActivity.LOG_PAGE, "sheet" to "export")
             Prefs[Prefs.DEBUG] = 0
-            shot("logs-off-$t", "demo" to "ok", "night" to night, "page" to 7)
+            shot("logs-off-$t", "demo" to "ok", "night" to night, "page" to MainActivity.LOG_PAGE)
             shot("quick-$t", "demo" to "ok", "night" to night, "sheet" to "quick")
         }
     }
