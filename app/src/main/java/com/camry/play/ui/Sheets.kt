@@ -56,7 +56,7 @@ fun phonesSheet(a: MainActivity): View {
             }, WRAP, 56)
         }
         val del = FrameLayout(a)
-        del.background = a.pressable(c.ctl2)
+        del.background = a.pressable(c.ctl2, 11, 1, c.cardBorder)
         del.put(a.icon(R.drawable.ic_trash), 24, 24, Gravity.CENTER)
         del.setOnClickListener {
             Link.forget(p)
@@ -283,9 +283,14 @@ fun quickSheet(a: MainActivity): View {
     f.put(back)
 
     val sheet = a.col()
-    sheet.setBackgroundColor(c.bg)
-    sheet.setPadding(a.dp(48), a.dp(20), a.dp(48), a.dp(24))
+    sheet.setBackgroundColor(withAlpha(c.pop, 0xEA))
+    sheet.setPadding(a.dp(48), a.dp(18), a.dp(48), a.dp(22))
     sheet.isClickable = true
+    val sheetHead = a.row()
+    sheetHead.add(a.label("三指下滑快捷面板 · 点击下方画面返回投屏", 16, c.ac, 600), 0, WRAP, 1f)
+    sheetHead.add(a.label(if (Session.wired) "USB 有线" else "无线 5 GHz", 15, c.mu, 500))
+    sheet.add(sheetHead, MATCH, WRAP, mb = 8)
+    sheet.line()
     val cols = a.row(72, Gravity.TOP)
     val l = a.col()
     val r = a.col()
@@ -337,6 +342,7 @@ fun quickSheet(a: MainActivity): View {
     }
     foot.add(off, WRAP, 64)
     sheet.add(foot, MATCH, WRAP, mt = 18)
+    sheet.add(View(a).apply { setBackgroundColor(c.cardBorder) }, MATCH, maxOf(1, a.dp(1)), mt = 18)
     f.put(sheet, MATCH, WRAP, Gravity.TOP)
     return f
 }

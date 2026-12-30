@@ -77,8 +77,13 @@ fun logPage(a: MainActivity): Page {
     }
     val onLog = Runnable { if (!paused) load() }
 
+    val listCard = android.widget.FrameLayout(a).apply {
+        background = cockpitCard(c, a.dp(16).toFloat())
+        setPadding(a.dp(18), a.dp(8), a.dp(18), a.dp(8))
+        addView(list, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
+    }
     val body = a.col()
-    body.add(list, MATCH, 0, 1f)
+    body.add(listCard, MATCH, 0, 1f)
     val foot = a.row()
     foot.add(a.label("调试模式", 22, c.mu))
     foot.add(a.toggle(Prefs.DEBUG), ml = 14)

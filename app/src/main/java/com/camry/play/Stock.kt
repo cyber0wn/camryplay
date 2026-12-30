@@ -15,7 +15,10 @@ import android.os.Looper
 internal enum class Stock(val pref: Pref, private val label: String, private val pkg: String) {
     SPEECH(Prefs.NO_SPEECH, "腾讯语音", "com.tencent.wecarspeech"),
     FLOW(Prefs.NO_FLOW, "爱趣听", "com.tencent.wecarflow"),
-    WECHAT(Prefs.NO_WECHAT, "车机微信", "com.tencent.mm");
+    WECHAT(Prefs.NO_WECHAT, "车机微信", "com.tencent.mm"),
+    AMAP(Prefs.NO_AMAP, "高德地图", "com.autonavi.amapauto"),
+    TENCENT_MAP(Prefs.NO_TENCENT_MAP, "腾讯地图", "com.tencent.wecarnavi"),
+    EOM(Prefs.NO_EOM, "电子用户手册", "jp.pioneer.ceam.eom");
 
     /** 让设置跟系统里的实际情况一致。 */
     fun read(context: Context) {

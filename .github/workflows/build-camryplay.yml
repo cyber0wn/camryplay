@@ -1,0 +1,98 @@
+name: Build CamryPlay
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional filename suffix tag (e.g. ice-blue-v1)
+        required: false
+        default: ice-blue-v1
+        type: string
+      debug_page:
+        description: Include Debug page in sidebar
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-camryplay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      GRADLE: 9.9.1
+      GRADLE_SHA256: d8a18a7a841dd5df825d35a685fad6f2d7f12ac0c280e57b67c27b4a520ba228
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run unit tests and assemble Release APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_arm64"
+          curl -fsSL -o "$RUNNER_TEMP/gradle.zip" "https://services.gradle.org/distributions/gradle-$GRADLE-bin.zip"
+          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-$GRADLE/bin/gradle" :app:testDebugUnitTest :app:assembleRelease -PdebugPage=${{ inputs.debug_page }} --no-daemon
+
+      - name: Sign and verify Release APK
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ -n "$SIGNING_KEYSTORE_BASE64" ] || { echo "Missing SIGNING_KEYSTORE_BASE64"; exit 1; }
+          [ -n "$SIGNING_KEY_ALIAS" ] || { echo "Missing SIGNING_KEY_ALIAS"; exit 1; }
+          [ -n "$SIGNING_KEYSTORE_PASSWORD" ] || { echo "Missing SIGNING_KEYSTORE_PASSWORD"; exit 1; }
+          [ -n "$SIGNING_KEY_PASSWORD" ] || { echo "Missing SIGNING_KEY_PASSWORD"; exit 1; }
+          export JAVA_HOME="$JAVA_HOME_17_arm64"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          version=$(grep -E 'versionName = "' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          safe_tag=$(printf '%s' "$TAG" | tr -cd 'A-Za-z0-9._-')
+          if [ -n "$safe_tag" ]; then
+            apk_name="CamryPlay-${version}_${safe_tag}.apk"
+          else
+            apk_name="CamryPlay-${version}.apk"
+          fi
+          out_dir="$RUNNER_TEMP/out"
+          mkdir -p "$out_dir"
+          ks="$RUNNER_TEMP/signing.keystore"
+          trap 'rm -f "$ks" "$RUNNER_TEMP/aligned.apk"' EXIT
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$ks"
+          "$tools/zipalign" -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign \
+            --ks "$ks" \
+            --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass "pass:$SIGNING_KEYSTORE_PASSWORD" \
+            --key-pass "pass:$SIGNING_KEY_PASSWORD" \
+            --v4-signing-enabled false \
+            --out "$out_dir/$apk_name" \
+            "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --min-sdk-version 25 --print-certs "$out_dir/$apk_name"
+          shasum -a 256 "$out_dir/$apk_name" | tee "$out_dir/${apk_name}.sha256"
+          ls -lh "$out_dir"
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CamryPlay-APK
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+
+      - name: Upload screenshots and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CamryPlay-Screens
+          path: |
+            app/build/screens/*.png
+            app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore

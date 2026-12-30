@@ -21,21 +21,55 @@ import com.camry.play.WifiMode
 fun connectPage(a: MainActivity): Page {
     val c = Theme.c
     val body = a.col()
-    val sub = body.add(a.label("", 22, c.mu))
-    val hero = a.row(gravity = Gravity.BOTTOM)
-    val title = hero.add(a.label("", 104, weight = 500), 0, WRAP, 1f)
+
+    // 顶部驾驶舱玻璃主卡：左侧 60fps 精密星轨光环，右侧状态与计时
+    val heroCard = a.row(22, Gravity.CENTER_VERTICAL).apply {
+        background = cockpitCard(c, a.dp(20).toFloat())
+        setPadding(a.dp(20), a.dp(14), a.dp(26), a.dp(14))
+    }
+    val halo = ConnectionHaloView(a)
+    heroCard.add(halo, 172, 172)
+
+    val heroRightCol = a.col(8)
+    val modePill = a.row(8, Gravity.CENTER_VERTICAL).apply {
+        background = box(c.acSoft, a.dp(99).toFloat(), maxOf(1, a.dp(1)), withAlpha(c.ac, 0x52))
+        setPadding(a.dp(14), a.dp(6), a.dp(14), a.dp(6))
+    }
+    val modeIcon = modePill.add(a.icon(R.drawable.ic_link, c.ac), 16, 16)
+    val sub = modePill.add(a.label("", 17, c.ac, 600))
+    heroRightCol.add(modePill, WRAP, WRAP)
+
+    val titleRow = a.row(gravity = Gravity.BOTTOM)
+    val title = titleRow.add(a.label("", 58, weight = 600), 0, WRAP, 1f)
     title.letterSpacing = -0.02f
-    val right = a.col(6, Gravity.END)
-    val rLabel = right.add(a.label("", 20, c.mu))
-    val rv = a.row(8, Gravity.BOTTOM)
-    val rValue = rv.add(a.label("", 64, weight = 500))
-    rv.add(a.label("秒", 26, c.mu), mb = 6)
+    val right = a.col(4, Gravity.END)
+    val rLabel = right.add(a.label("", 17, c.mu))
+    val rv = a.row(6, Gravity.BOTTOM)
+    val rValue = rv.add(a.label("", 52, weight = 600).apply { fontFeatureSettings = "tnum" })
+    rv.add(a.label("秒", 22, c.mu), mb = 6)
     right.add(rv)
-    val rNote = right.add(a.label("", 20, c.ok))
-    hero.add(right, mb = 8)
-    body.add(hero, MATCH, WRAP, mt = 10)
-    body.add(Timeline(a), MATCH, WRAP, mt = 44)
-    val extra = body.add(FrameLayout(a), MATCH, WRAP)
+    val rNote = right.add(a.label("", 17, c.ok, 600).apply {
+        setPadding(a.dp(10), a.dp(3), a.dp(10), a.dp(3))
+    })
+    titleRow.add(right, mb = 2)
+    heroRightCol.add(titleRow, MATCH, WRAP)
+
+    val extra = heroRightCol.add(FrameLayout(a), MATCH, WRAP)
+    heroCard.add(heroRightCol, 0, WRAP, 1f)
+    body.add(heroCard, MATCH, WRAP)
+
+    // 中部四段比例耗时卡片
+    val timelineCard = a.col(10).apply {
+        background = cockpitCard(c, a.dp(18).toFloat())
+        setPadding(a.dp(20), a.dp(16), a.dp(20), a.dp(14))
+    }
+    val tlHead = a.row()
+    val tlTitle = tlHead.add(a.label("连接阶段耗时（按实测比例 · 单段上限 50%）", 15, c.mu, 500), 0, WRAP, 1f)
+    val tlTag = tlHead.add(a.label("", 14, c.ac, 600))
+    timelineCard.add(tlHead, MATCH, WRAP)
+    timelineCard.add(Timeline(a), MATCH, WRAP)
+    body.add(timelineCard, MATCH, WRAP, mt = 18)
+
     body.space()
     // 底部这一排按钮只用右端：屏幕底部中间是车机底栏的拉手，下面不放按钮。左端是版本号。
     // 不能设成靠右对齐：中间有撑开的空白时，Android 7 会少算间隔，整排往右偏，按钮被切掉一截。
@@ -59,10 +93,14 @@ fun connectPage(a: MainActivity): Page {
         val known = Session.total(s.prev) > 0
         // 手机名放后面：连接中途才知道真名，放前面换名字时整行会跳
         sub.text = if (s.state == Session.IDLE) "CarPlay" else (if (s.wired) "有线 CarPlay · " else "无线 CarPlay · ") + s.phone
+        modeIcon.setImageResource(if (s.wired) R.drawable.ic_usb else R.drawable.ic_link)
+        tlTag.text = if (s.wired) "USB 有线链路" else "无线并发链路"
         title.text = TITLES[s.state]
+        title.setTextColor(if (s.state == Session.FAILED) c.bad else c.tx)
+        halo.update(s.state, s.stage, s.broken, s.wired)
         extra.removeAllViews()
         bottom.removeAllViews()
-        bottom.add(a.label("CamryPlay ${BuildConfig.VERSION_NAME}", 20, c.mu))
+        bottom.add(a.label("CamryPlay ${BuildConfig.VERSION_NAME}", 19, c.mu))
         bottom.space()
         rNote.visibility = View.GONE
         right.visibility = View.VISIBLE
@@ -77,25 +115,25 @@ fun connectPage(a: MainActivity): Page {
                 rLabel.text = if (s.wired) "上次有线用时" else "上次无线用时"
                 rValue.text = seconds(Session.total(s.prev))
                 if (!known) right.visibility = View.GONE
-                extra.put(a.label(if (mode.isEmpty()) "插上 iPhone 或打开手机蓝牙靠近车机，会自动连接" else "车机的 Wi-Fi 设成了「$mode」，上电后热点会被关掉", 22, c.mu), WRAP, WRAP, mt = 28)
+                extra.put(a.label(if (mode.isEmpty()) "插上 iPhone 或打开手机蓝牙靠近车机，会自动连接" else "车机的 Wi-Fi 设成了「$mode」，上电后热点会被关掉", 18, c.mu), WRAP, WRAP)
                 fix()
                 bottom.add(a.btn("连接", 0, Btn.PRI) { Link.retry(a) }, WRAP, 64).setPadding(a.dp(44), 0, a.dp(44), 0)
             }
             Session.CONNECTING -> {
                 rLabel.text = "已用时"
                 tick.run()
-                if (s.hint.isNotEmpty()) extra.put(a.label(s.hint, 24, c.tx, 500), WRAP, WRAP, mt = 28)
+                if (s.hint.isNotEmpty()) extra.put(a.label(s.hint, 19, c.tx, 500), WRAP, WRAP)
                 bottom.add(a.btn("取消") { Link.cancel() }, WRAP, 64).setPadding(a.dp(36), 0, a.dp(36), 0)
             }
             Session.FAILED -> {
                 right.visibility = View.GONE
-                val e = a.col(4)
-                val r = a.row(10)
-                r.add(a.icon(R.drawable.ic_warn, c.bad), 24, 24)
-                r.add(a.label(s.error, 24, c.bad, 500))
+                val e = a.col(2)
+                val r = a.row(8)
+                r.add(a.icon(R.drawable.ic_warn, c.bad), 20, 20)
+                r.add(a.label(s.error, 20, c.bad, 500))
                 e.add(r)
-                e.add(a.label(s.hint, 20, c.mu), ml = 34)
-                extra.put(e, WRAP, WRAP, mt = 24)
+                e.add(a.label(s.hint, 17, c.mu), ml = 28)
+                extra.put(e, WRAP, WRAP)
                 bottom.add(a.btn("查看日志", R.drawable.ic_log) { a.show(MainActivity.LOG_PAGE) }, WRAP, 64)
                 fix()
                 bottom.add(a.btn("重试", 0, Btn.PRI) { Link.retry(a) }, WRAP, 64).setPadding(a.dp(44), 0, a.dp(44), 0)
@@ -107,10 +145,12 @@ fun connectPage(a: MainActivity): Page {
                 if (known && (by >= 5 || by <= -5)) {
                     rNote.visibility = View.VISIBLE
                     rNote.text = (if (by < 0) "比上次快 " else "比上次慢 ") + seconds(if (by < 0) -by else by) + " 秒"
-                    rNote.setTextColor(if (by < 0) c.ok else c.warn)
+                    val faster = by < 0
+                    rNote.setTextColor(if (faster) c.ok else c.warn)
+                    rNote.background = box(if (faster) c.okSoft else c.warnSoft, a.dp(99).toFloat())
                 }
                 // 断开是唯一的危险操作：点第一次变成确认，3 秒不点复原。
-                if (armed) bottom.add(a.label("3 秒后自动取消", 20, c.mu), mr = 4)
+                if (armed) bottom.add(a.label("3 秒后自动取消", 19, c.mu), mr = 4)
                 bottom.add(a.btn(if (armed) "确认断开" else "断开连接", R.drawable.ic_power, if (armed) Btn.DANGER_ON else Btn.DANGER) {
                     body.removeCallbacks(disarm)
                     if (armed) {
@@ -124,6 +164,7 @@ fun connectPage(a: MainActivity): Page {
                 }, WRAP, 64)
             }
         }
+        tlTitle.text = if (s.wired) "USB 有线四段耗时（单段上限 50%）" else "无线四段耗时（按实测比例 · 单段上限 50%）"
     }
 
     val onSession = Runnable { refresh() }
@@ -131,8 +172,8 @@ fun connectPage(a: MainActivity): Page {
         { Session.unlisten(onSession); WifiMode.onChange = null; body.removeCallbacks(tick); body.removeCallbacks(disarm) })
 
     val two = a.row(10)
-    two.add(a.btn("切换手机", R.drawable.ic_phone) { a.openOverlay(::phonesSheet) }, WRAP, 56)
-    two.add(a.btn("配对新手机", R.drawable.ic_plus) { FlowPage.bluetooth() }, WRAP, 56)
+    two.add(a.btn("切换手机", R.drawable.ic_phone) { a.openOverlay(::phonesSheet) }, WRAP, 54)
+    two.add(a.btn("配对新手机", R.drawable.ic_plus) { FlowPage.bluetooth() }, WRAP, 54)
     return Page(body, two)
 }
 
@@ -147,6 +188,9 @@ internal fun MainActivity.sizeChoice(itemW: Int = 0) =
     Segmented(this, arrayOf("小", "中", "大"), (Prefs[Prefs.UI_SIZE] - 1).coerceIn(0, 2), itemW) { Prefs[Prefs.UI_SIZE] = it + 1 }
 
 fun commonPage(a: MainActivity): Page = Page(a.col().apply {
+    // 上下留白必须为 0：显示顶栏（高 71px）时，6×84 + 5 = 509 <= 515
+    background = cockpitCard(Theme.c, a.dp(18).toFloat())
+    setPadding(a.dp(22), 0, a.dp(22), 0)
     setting("外观", "本应用界面，自动时跟随车灯", a.choice(Prefs.APPEARANCE, LOOKS), true)
     setting("投屏外观", "自动时跟随车灯", a.choice(Prefs.CAR_LOOK, LOOKS))
     setting("界面大小", "重连生效", a.sizeChoice())
@@ -156,6 +200,9 @@ fun commonPage(a: MainActivity): Page = Page(a.col().apply {
 })
 
 fun displayPage(a: MainActivity): Page = Page(a.col().apply {
+    // 上下留白必须为 0：显示顶栏（高 71px）时，7×72 + 6 = 510 <= 515
+    background = cockpitCard(Theme.c, a.dp(18).toFloat())
+    setPadding(a.dp(22), 0, a.dp(22), 0)
     val h = 72
     setting("外观", "本应用界面，自动时跟随车灯", a.choice(Prefs.APPEARANCE, LOOKS), true, h)
     setting("投屏外观", "自动时跟随车灯", a.choice(Prefs.CAR_LOOK, LOOKS), h = h)
@@ -168,6 +215,8 @@ fun displayPage(a: MainActivity): Page = Page(a.col().apply {
 
 fun naviPage(a: MainActivity): Page = Page(a.col().apply {
     val c = Theme.c
+    background = cockpitCard(c, a.dp(18).toFloat())
+    setPadding(a.dp(22), a.dp(6), a.dp(22), a.dp(6))
     val h = 72
     setting("转向提示", "显示到仪表和 HUD", a.toggle(Prefs.HUD), true, h)
     setting("一直显示", "不按提前距离，全程显示下一个转向", a.toggle(Prefs.HUD_ALWAYS), h = h)
@@ -192,6 +241,8 @@ fun naviPage(a: MainActivity): Page = Page(a.col().apply {
 private val BANDS = arrayOf("40 以下", "40 – 80", "80 – 120", "120 以上")
 
 fun mediaPage(a: MainActivity): Page = Page(a.col().apply {
+    background = cockpitCard(Theme.c, a.dp(18).toFloat())
+    setPadding(a.dp(22), a.dp(6), a.dp(22), a.dp(6))
     val h = 72
     setting("仪表曲目", "歌名和歌手显示到仪表", a.toggle(Prefs.METER_TRACK), true, h)
     // 图标要先有音源名才用得上：音源名关着时不显示那一行
@@ -213,6 +264,8 @@ fun mediaPage(a: MainActivity): Page = Page(a.col().apply {
 
 // 顺序：开机自启、自动连接在最前（用户 2026-12-28），再是怎么连，停用车机自带的应用；屏蔽激活页放最底下（用户 2026-12-27）
 fun basePage(a: MainActivity): Page = Page(a.col().apply {
+    background = cockpitCard(Theme.c, a.dp(18).toFloat())
+    setPadding(a.dp(22), a.dp(6), a.dp(22), a.dp(6))
     val h = 72
     setting("开机自启", "车机上电后自动打开", a.toggle(Prefs.AUTO_START), true, h)
     setting("自动连接", "发现上次的手机时自动连接", a.toggle(Prefs.AUTO_CONNECT), h = h)
@@ -223,6 +276,9 @@ fun basePage(a: MainActivity): Page = Page(a.col().apply {
     setting("停用车机语音", "省处理器；卸载前先关", a.toggle(Prefs.NO_SPEECH), h = h)
     setting("停用爱趣听", "省处理器；卸载前先关", a.toggle(Prefs.NO_FLOW), h = h)
     setting("停用车机微信", "省处理器；卸载前先关", a.toggle(Prefs.NO_WECHAT), h = h)
+    setting("停用高德地图", "省内存且不抢仪表，不影响手机高德；卸载前先关", a.toggle(Prefs.NO_AMAP), h = h)
+    setting("停用腾讯地图", "省处理器且停后台定位扫描；卸载前先关", a.toggle(Prefs.NO_TENCENT_MAP), h = h)
+    setting("停用电子用户手册", "避免开机预加载拖慢启动；卸载前先关", a.toggle(Prefs.NO_EOM), h = h)
     setting("屏蔽激活页", "上电不弹 4G 激活和实名页；需开机自启，卸载前先关", a.toggle(Prefs.NO_SIM_PAGE), h = h)
 })
 

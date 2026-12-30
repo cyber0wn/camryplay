@@ -11,6 +11,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.camry.play.ui.CockpitBackdropDrawable
+import com.camry.play.ui.CockpitClockView
 import com.camry.play.ui.Btn
 import com.camry.play.ui.MATCH
 import com.camry.play.ui.Page
@@ -20,6 +22,8 @@ import com.camry.play.ui.WRAP
 import com.camry.play.ui.add
 import com.camry.play.ui.box
 import com.camry.play.ui.btn
+import com.camry.play.ui.cockpitCard
+import com.camry.play.ui.cockpitGradient
 import com.camry.play.ui.col
 import com.camry.play.ui.commonPage
 import com.camry.play.ui.connectPage
@@ -38,6 +42,8 @@ import com.camry.play.ui.row
 import com.camry.play.ui.space
 import com.camry.play.ui.basePage
 import com.camry.play.ui.weight
+import com.camry.play.ui.withAlpha
+import android.graphics.drawable.LayerDrawable
 
 /**
  * 唯一的 Activity。三层：应用界面（左侧列表 + 当前页）、投屏画面、盖在最上面的面板。
@@ -84,6 +90,9 @@ class MainActivity : Activity() {
             Prefs.NO_SPEECH -> Stock.SPEECH.sync(this) { if (page == BASE_PAGE) show(page) }
             Prefs.NO_FLOW -> Stock.FLOW.sync(this) { if (page == BASE_PAGE) show(page) }
             Prefs.NO_WECHAT -> Stock.WECHAT.sync(this) { if (page == BASE_PAGE) show(page) }
+            Prefs.NO_AMAP -> Stock.AMAP.sync(this) { if (page == BASE_PAGE) show(page) }
+            Prefs.NO_TENCENT_MAP -> Stock.TENCENT_MAP.sync(this) { if (page == BASE_PAGE) show(page) }
+            Prefs.NO_EOM -> Stock.EOM.sync(this) { if (page == BASE_PAGE) show(page) }
             Prefs.NO_SIM_PAGE -> SimPage.sync { if (page == BASE_PAGE) show(page) }
             Prefs.DEBUG -> {
                 Logs.verbose = Prefs.on(Prefs.DEBUG)
@@ -231,37 +240,54 @@ class MainActivity : Activity() {
         shell?.let { root.removeView(it) }
 
         val side = col()
-        side.setPadding(dp(24), dp(26), dp(16), dp(28))
+        side.setBackgroundColor(c.sideBg)
+        side.setPadding(dp(18), dp(18), dp(16), dp(18))
+        val brand = row(10)
+        brand.setPadding(dp(10), 0, dp(8), 0)
+        val badge = FrameLayout(this).apply {
+            background = cockpitGradient(c.ac, c.ac2, dp(9).toFloat())
+            put(icon(R.drawable.ic_cast, c.acTx), 18, 18, Gravity.CENTER)
+        }
+        brand.add(badge, 32, 32)
+        val brandText = col(1)
+        brandText.add(label("CamryPlay", 18, c.tx, 600))
+        brandText.add(label("冰蓝驾驶舱", 12, c.ac, 500))
+        brand.add(brandText, 0, WRAP, 1f)
+        brand.add(CockpitClockView(this).apply { setTextColor(c.mu) })
+        side.add(brand, MATCH, 40, mb = 8)
+        side.add(View(this).apply { setBackgroundColor(c.ln) }, MATCH, maxOf(1, dp(1)), mb = 10)
         for (i in PAGES.indices) {
-            val item = row(16)
-            item.setPadding(dp(16), 0, dp(16), 0)
-            item.add(icon(ICONS[i]), 28, 28)
-            item.add(label(PAGES[i], 24))
+            val item = row(14)
+            item.setPadding(dp(16), 0, dp(14), 0)
+            item.add(icon(ICONS[i]), 24, 24)
+            item.add(label(PAGES[i], 22))
             item.setOnClickListener { show(i) }
-            items[i] = side.add(item, MATCH, 60, mb = 2)
+            items[i] = side.add(item, MATCH, 50, mb = 2)
             // 打包时加 -PdebugPage=false 的安装包不列「调试」页
             if (i == DEBUG_PAGE && !BuildConfig.DEBUG_PAGE) item.visibility = View.GONE
         }
         side.space()
-        val st = row(10)
-        st.setPadding(dp(16), 0, dp(16), dp(14))
-        statusDot = st.add(View(this), 12, 12)
-        status = st.add(label("", 20, c.mu))
-        side.add(st, MATCH, WRAP)
-        enter = side.add(btn("进入投屏", R.drawable.ic_cast, Btn.OFF) { showProjection() }, MATCH, 68)
+        val st = row(8)
+        st.background = cockpitCard(c, dp(12).toFloat())
+        st.setPadding(dp(12), dp(11), dp(12), dp(11))
+        statusDot = st.add(View(this), 10, 10)
+        status = st.add(label("", 19, c.tx, 600), 0, WRAP, 1f)
+        side.add(st, MATCH, WRAP, mb = 10)
+        enter = side.add(btn("进入投屏", R.drawable.ic_cast, Btn.OFF) { showProjection() }, MATCH, 58)
         enter!!.setPadding(0, 0, 0, 0)
 
         val main = col()
         main.setPadding(dp(32), dp(26), dp(60), dp(28))
         val head = row(gravity = Gravity.TOP)
-        title = head.add(label("", 42, weight = 500), 0, WRAP, 1f)
+        title = head.add(label("", 40, weight = 600), 0, WRAP, 1f)
         headRight = head.add(FrameLayout(this))
         main.add(head, MATCH, 80)
         content = main.add(FrameLayout(this), MATCH, 0, 1f)
 
         val s = row(gravity = Gravity.FILL_VERTICAL)
-        s.setBackgroundColor(c.bg)
+        s.background = CockpitBackdropDrawable(c)
         s.add(side, 276, MATCH)
+        s.add(View(this).apply { setBackgroundColor(c.sideLine) }, maxOf(1, dp(1)), MATCH)
         s.add(main, 0, MATCH, 1f)
         s.visibility = if (projection.active) View.GONE else View.VISIBLE
         shell = s
@@ -277,8 +303,14 @@ class MainActivity : Activity() {
         for (k in items.indices) {
             val item = items[k] ?: continue
             val on = k == i
-            item.background = if (on) box(c.ctl, dp(10).toFloat()) else pressable(0)
-            (item.getChildAt(0) as android.widget.ImageView).setColorFilter(if (on) c.tx else c.mu)
+            item.background = if (on) {
+                val pill = box(c.acSoft, dp(12).toFloat(), maxOf(1, dp(1)), withAlpha(c.ac, 0x45))
+                val bar = cockpitGradient(c.ac, c.ac2, dp(3).toFloat())
+                LayerDrawable(arrayOf(pill, bar)).apply {
+                    setLayerInset(1, 0, dp(12), dp(238), dp(12))
+                }
+            } else pressable(0, 12)
+            (item.getChildAt(0) as android.widget.ImageView).setColorFilter(if (on) c.ac else c.mu)
             val t = item.getChildAt(1) as TextView
             t.setTextColor(if (on) c.tx else c.mu)
             t.typeface = weight(if (on) 600 else 400)
@@ -318,7 +350,7 @@ class MainActivity : Activity() {
             Session.CONNECTING -> "连接中"
             else -> "未连接"
         }
-        statusDot?.background = box(if (on) c.ok else if (Session.state == Session.CONNECTING) c.ac else c.off, dp(6).toFloat())
+        statusDot?.background = box(if (on) c.ok else if (Session.state == Session.CONNECTING) c.ac else c.off, dp(5).toFloat())
         // 断开了就离开投屏画面，回到应用。
         if (!on && projection.active) hideProjection()
         // 刚连上、界面就在前面：进投屏。平时是第一帧画出来时切的（Cast.onShow），但画面比解码器先到的话
@@ -364,8 +396,8 @@ class MainActivity : Activity() {
         val f = FrameLayout(this)
         f.setBackgroundColor(c.scrim)
         f.isClickable = true
-        body.background = box(c.pop, dp(14).toFloat())
-        body.setPadding(dp(36), dp(36), dp(36), dp(36))
+        body.background = box(c.pop, dp(20).toFloat(), maxOf(1, dp(1)), c.cardBorder)
+        body.setPadding(dp(34), dp(30), dp(34), dp(30))
         body.isClickable = true
         f.put(body, width, WRAP, Gravity.CENTER)
         return f

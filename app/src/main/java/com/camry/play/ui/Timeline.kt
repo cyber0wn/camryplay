@@ -134,54 +134,79 @@ class Timeline(ctx: Context) : View(ctx) {
     override fun onDraw(cv: Canvas) {
         val c = Theme.c
         layoutWidths()
-        val r = 10 * d
+        val r = 12 * d
         val h = BOX * d
         val pad = 14 * d
+        val barH = 8 * d
+        val barY = 41 * d
         var x = 0f
         for (i in 0 until N) {
             val w = segW[i]
             val k = kind[i]
             var fg = c.tx
             var nameColor = c.mu
+            // 玻璃底卡
+            fill.shader = null
+            fill.color = when (k) {
+                HOT -> c.warnSoft
+                RUN -> c.acSoft
+                BAD -> c.badSoft
+                DONE -> withAlpha(c.ok, if (c.isNight) 0x1A else 0x12)
+                else -> withAlpha(c.ctl, if (c.isNight) 0x6E else 0x9E)
+            }
+            cv.drawRoundRect(x, 0f, x + w, h, r, r, fill)
+            val borderCol = when (k) {
+                HOT -> withAlpha(c.warn, 0x88)
+                RUN -> c.ac
+                BAD -> c.bad
+                DONE -> withAlpha(c.ok, 0x55)
+                else -> c.cardBorder
+            }
+            edge(cv, x, w, h, r, if (k == RUN || k == BAD) 1.8f * d else d, borderCol)
+
+            // 细长进度条轨道
+            val bx = x + pad
+            val bw = maxOf(12f * d, w - 2 * pad)
+            fill.color = withAlpha(c.tx, if (c.isNight) 0x1C else 0x14)
+            cv.drawRoundRect(bx, barY, bx + bw, barY + barH, barH / 2, barH / 2, fill)
+
             when (k) {
                 DONE -> {
-                    fill.color = c.ctl
-                    cv.drawRoundRect(x, 0f, x + w, h, r, r, fill)
+                    fill.color = c.ok
+                    cv.drawRoundRect(bx, barY, bx + bw, barY + barH, barH / 2, barH / 2, fill)
+                    fg = c.tx
+                    nameColor = c.tx
                 }
                 HOT -> {
-                    fill.color = c.sel
-                    cv.drawRoundRect(x, 0f, x + w, h, r, r, fill)
-                    fg = c.selTx
-                    nameColor = c.selTx
-                    tag.color = c.selTx
-                    cv.drawText("最慢", x + w - pad, 33 * d, tag)
+                    fill.color = c.warn
+                    cv.drawRoundRect(bx, barY, bx + bw, barY + barH, barH / 2, barH / 2, fill)
+                    fg = c.tx
+                    nameColor = c.tx
+                    tag.color = c.warn
+                    cv.drawText("最慢", x + w - pad, 30 * d, tag)
                 }
                 RUN -> {
-                    val part = ((SystemClock.uptimeMillis() - Session.stageStartedAt).toFloat() / expected).coerceIn(0.04f, 0.95f)
-                    fill.color = c.sel
-                    cv.save()
-                    cv.clipRect(x, 0f, x + w * part, h)
-                    cv.drawRoundRect(x, 0f, x + w, h, r, r, fill)
-                    cv.restore()
-                    edge(cv, x, w, h, r, 2 * d, c.ac)
+                    val part = ((SystemClock.uptimeMillis() - Session.stageStartedAt).toFloat() / expected).coerceIn(0.08f, 0.95f)
+                    fill.color = c.ac
+                    cv.drawRoundRect(bx, barY, bx + bw * part, barY + barH, barH / 2, barH / 2, fill)
                     fg = c.selTx
                     nameColor = c.selTx
                     postInvalidateDelayed(100)
                 }
                 BAD -> {
-                    edge(cv, x, w, h, r, 2 * d, c.bad)
+                    fill.color = c.bad
+                    cv.drawRoundRect(bx, barY, bx + bw * 0.45f, barY + barH, barH / 2, barH / 2, fill)
                     fg = c.bad
                     nameColor = c.bad
                 }
                 else -> {
-                    edge(cv, x, w, h, r, d, c.ln)
                     fg = c.mu
                 }
             }
             small.color = nameColor
-            cv.drawText((if (Session.wired) WIRED_NAMES else NAMES)[i], x + pad, 33 * d, small)
+            cv.drawText((if (Session.wired) WIRED_NAMES else NAMES)[i], x + pad, 30 * d, small)
             big.color = fg
-            cv.drawText(value[i]!!, x + pad, h - 14 * d, big)
+            cv.drawText(value[i]!!, x + pad, h - 10 * d, big)
             val n = note[i]
             if (n != null) {
                 small.color = noteColor[i]

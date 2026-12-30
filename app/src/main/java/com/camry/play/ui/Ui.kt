@@ -42,9 +42,15 @@ fun box(color: Int, radius: Float = 0f, strokeW: Int = 0, stroke: Int = 0): Grad
     }
 
 /** 可按的底：圆角纯色（或描边），按下有水波。 */
-fun Context.pressable(color: Int, radius: Int = 10, strokeW: Int = 0, stroke: Int = 0): Drawable {
+fun Context.pressable(color: Int, radius: Int = 12, strokeW: Int = 0, stroke: Int = 0): Drawable {
     val r = dp(radius).toFloat()
     return RippleDrawable(ColorStateList.valueOf(Theme.c.press), box(color, r, dp(strokeW), stroke), box(Color.WHITE, r))
+}
+
+/** 可按的渐变底：用于冰蓝驾驶舱主操作按钮。 */
+fun Context.pressableGradient(c1: Int, c2: Int, radius: Int = 12, strokeW: Int = 0, stroke: Int = 0): Drawable {
+    val r = dp(radius).toFloat()
+    return RippleDrawable(ColorStateList.valueOf(Theme.c.press), cockpitGradient(c1, c2, r, dp(strokeW), stroke), box(Color.WHITE, r))
 }
 
 private val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -134,12 +140,12 @@ class Btn(ctx: Context) : LinearLayout(ctx) {
             else -> c.tx
         }
         background = when (kind) {
-            PRI -> context.pressable(c.ac)
-            CTL2 -> context.pressable(c.ctl2)
-            DANGER -> context.pressable(Color.TRANSPARENT, 10, 2, c.bad)
-            DANGER_ON -> context.pressable(c.bad)
-            OFF -> box(c.ctl, context.dp(10).toFloat())
-            else -> context.pressable(c.ctl)
+            PRI -> context.pressableGradient(c.ac, c.ac2, 12, 1, 0x38FFFFFF)
+            CTL2 -> context.pressable(c.ctl2, 12, 1, c.cardBorder)
+            DANGER -> context.pressable(c.badSoft, 12, 1, withAlpha(c.bad, 0x66))
+            DANGER_ON -> context.pressable(c.bad, 12)
+            OFF -> box(c.ctl, context.dp(12).toFloat(), maxOf(1, context.dp(1)), c.ln)
+            else -> context.pressable(c.ctl, 12, 1, c.cardBorder)
         }
         val pad = context.dp(if (kind == PRI) 32 else 24)
         setPadding(pad, 0, pad, 0)
@@ -191,13 +197,30 @@ class Toggle(ctx: Context, on: Boolean, private val onChange: (Boolean) -> Unit)
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((80 * d).toInt(), (44 * d).toInt())
 
+    private val trackRect = android.graphics.RectF()
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
     override fun onDraw(c: Canvas) {
+        val t = Theme.c
         val h = height.toFloat()
-        paint.color = if (on) Theme.c.ac else Theme.c.off
-        c.drawRoundRect(0f, 0f, width.toFloat(), h, h / 2, h / 2, paint)
+        val w = width.toFloat()
+        trackRect.set(0f, 0f, w, h)
+        if (on) {
+            paint.shader = android.graphics.LinearGradient(
+                0f, 0f, w, h, t.ac, t.ac2, android.graphics.Shader.TileMode.CLAMP,
+            )
+            c.drawRoundRect(trackRect, h / 2, h / 2, paint)
+            paint.shader = null
+        } else {
+            paint.color = t.ctl2
+            c.drawRoundRect(trackRect, h / 2, h / 2, paint)
+            strokePaint.color = t.cardBorder
+            strokePaint.strokeWidth = maxOf(1f, d)
+            c.drawRoundRect(d / 2f, d / 2f, w - d / 2f, h - d / 2f, h / 2, h / 2, strokePaint)
+        }
         paint.color = Color.WHITE
-        val r = 17 * d
-        c.drawCircle(if (on) width - 5 * d - r else 5 * d + r, h / 2, r, paint)
+        val r = 16.5f * d
+        c.drawCircle(if (on) w - 5 * d - r else 5 * d + r, h / 2, r, paint)
     }
 }
 
@@ -235,7 +258,12 @@ class Segmented(ctx: Context, labels: Array<String>, sel: Int, itemW: Int = 0, p
         for (i in 0 until childCount) {
             val t = getChildAt(i) as TextView
             val on = i == sel
-            t.background = context.pressable(if (on) c.sel else c.ctl)
+            t.background = context.pressable(
+                if (on) c.acSoft else c.ctl,
+                11,
+                1,
+                if (on) withAlpha(c.ac, 0x70) else c.cardBorder,
+            )
             t.setTextColor(if (on) c.selTx else c.tx)
             t.typeface = weight(if (on) 600 else 400)
         }
@@ -261,7 +289,8 @@ class Stepper(
     }
 
     private fun key(icon: Int, by: Int): View = FrameLayout(context).apply {
-        background = context.pressable(Theme.c.ctl)
+        val c = Theme.c
+        background = context.pressable(c.ctl, 11, 1, c.cardBorder)
         put(context.icon(icon), 26, 26, Gravity.CENTER)
         setOnClickListener {
             val v = (value + by).coerceIn(min, max)
