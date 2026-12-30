@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       GRADLE: 9.9.1
@@ -33,11 +33,25 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK 36 and NDK 28.2.13676358
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+
       - name: Run unit tests and assemble Release APK
         run: |
-          export JAVA_HOME="$JAVA_HOME_17_arm64"
           curl -fsSL -o "$RUNNER_TEMP/gradle.zip" "https://services.gradle.org/distributions/gradle-$GRADLE-bin.zip"
-          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | shasum -a 256 -c
+          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/gradle-$GRADLE/bin/gradle" :app:testDebugUnitTest :app:assembleRelease -PdebugPage=${{ inputs.debug_page }} --no-daemon
 
@@ -53,7 +67,6 @@ jobs:
           [ -n "$SIGNING_KEY_ALIAS" ] || { echo "Missing SIGNING_KEY_ALIAS"; exit 1; }
           [ -n "$SIGNING_KEYSTORE_PASSWORD" ] || { echo "Missing SIGNING_KEYSTORE_PASSWORD"; exit 1; }
           [ -n "$SIGNING_KEY_PASSWORD" ] || { echo "Missing SIGNING_KEY_PASSWORD"; exit 1; }
-          export JAVA_HOME="$JAVA_HOME_17_arm64"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           version=$(grep -E 'versionName = "' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
           safe_tag=$(printf '%s' "$TAG" | tr -cd 'A-Za-z0-9._-')
@@ -77,7 +90,7 @@ jobs:
             --out "$out_dir/$apk_name" \
             "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" verify --min-sdk-version 25 --print-certs "$out_dir/$apk_name"
-          shasum -a 256 "$out_dir/$apk_name" | tee "$out_dir/${apk_name}.sha256"
+          sha256sum "$out_dir/$apk_name" | tee "$out_dir/${apk_name}.sha256"
           ls -lh "$out_dir"
 
       - name: Upload signed APK
@@ -95,4 +108,5 @@ jobs:
           path: |
             app/build/screens/*.png
             app/build/reports/tests/testDebugUnitTest
+            app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: ignore
