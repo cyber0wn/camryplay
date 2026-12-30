@@ -1,6 +1,5 @@
 package com.camry.play.ui
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,7 +11,6 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
-import android.view.animation.LinearInterpolator
 import com.camry.play.Session
 import kotlin.math.PI
 import kotlin.math.abs
@@ -38,20 +36,7 @@ internal class ConnectionHaloView(context: Context) : View(context) {
 
     private var animClockSec = 0f
     private var lastFrameNanos = 0L
-
-    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 2_600L
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
-        addUpdateListener {
-            val now = System.nanoTime()
-            val dt = if (lastFrameNanos == 0L) 0.016f
-            else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-            lastFrameNanos = now
-            advance(dt)
-            invalidate()
-        }
-    }
+    private val redraw = Runnable { invalidate() }
 
     // 预分配绘图对象
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -153,34 +138,14 @@ internal class ConnectionHaloView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        syncAnimator()
+        lastFrameNanos = 0L
+        if (connState == Session.CONNECTING && visibility == VISIBLE) invalidate()
     }
 
     override fun onDetachedFromWindow() {
-        animator.cancel()
+        removeCallbacks(redraw)
         lastFrameNanos = 0L
         super.onDetachedFromWindow()
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        syncAnimator()
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        syncAnimator()
-    }
-
-    private fun syncAnimator() {
-        val run = isAttachedToWindow && visibility == VISIBLE && windowVisibility == VISIBLE
-        if (run && !animator.isRunning) {
-            lastFrameNanos = 0L
-            animator.start()
-        } else if (!run && animator.isRunning) {
-            animator.cancel()
-            lastFrameNanos = 0L
-        }
     }
 
     private fun ensureShaders(size: Float) {
@@ -253,11 +218,24 @@ internal class ConnectionHaloView(context: Context) : View(context) {
         if (size <= 4f) return
         ensureShaders(size)
 
+        val spinning = connState == Session.CONNECTING
+        if (spinning && isAttachedToWindow && visibility == VISIBLE) {
+            val now = System.nanoTime()
+            val dt = if (lastFrameNanos == 0L) 0.016f
+            else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            lastFrameNanos = now
+            advance(dt)
+            removeCallbacks(redraw)
+            postDelayed(redraw, 16L)
+        } else {
+            lastFrameNanos = 0L
+            displayProgress = targetProgress
+        }
+
         val s = size / (if (drawCenterBadge) 216f else 192f)
         val cx = w / 2f
         val cy = h / 2f
         val t = animClockSec
-        val spinning = connState == Session.CONNECTING
         val isOk = connState == Session.CONNECTED
         val isBad = connState == Session.FAILED
 

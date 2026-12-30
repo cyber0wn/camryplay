@@ -271,7 +271,7 @@ fun connectPage(a: MainActivity): Page {
                 subLine.text = s.error.ifEmpty { if (wired) "USB 切换未响应" else "无线连接失败" }
                 metaLeft.text = s.hint.ifEmpty { "点击重试连接" }
                 metaLinkIcon.setImageResource(R.drawable.ic_warn)
-                metaRight.text = "或查看日志"
+                metaRight.text = if (wired) "USB 链路异常" else "无线链路异常"
             }
             else -> {
                 badgeHost.put(a.label("待机", 14, c.mu, 600).apply {
