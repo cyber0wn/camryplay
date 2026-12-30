@@ -46,7 +46,7 @@ abstract class HostJni @Inject constructor(private val exec: ExecOperations) : D
         val inc = File(javaHome.get(), "include")
         exec.exec {
             commandLine(
-                listOf("cc", "-std=c11", "-g", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-I${inc.path}") +
+                listOf("cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-g", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-I${inc.path}") +
                     inc.listFiles()!!.filter { it.isDirectory }.map { "-I${it.path}" } +
                     listOf("-o", library.get().asFile.path) + source.files.map { it.path },
             )
