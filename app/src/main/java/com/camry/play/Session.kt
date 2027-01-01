@@ -52,7 +52,7 @@ object Session {
         private set
 
     private var complete = false
-    private val listeners = ArrayList<Runnable>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<Runnable>()
 
     /** app 启动时读回上次存的。 */
     fun load() {
@@ -61,7 +61,7 @@ object Session {
     }
 
     fun listen(l: Runnable) {
-        listeners.add(l)
+        listeners.addIfAbsent(l)
     }
 
     fun unlisten(l: Runnable) {
@@ -89,6 +89,7 @@ object Session {
     fun found(phone: String, now: Long) {
         if (state == CONNECTED) return
         if (state != CONNECTING) return begin(phone, now)
+        if (this.phone == phone) return
         this.phone = phone
         changed()
     }
@@ -103,6 +104,11 @@ object Session {
     /** 当前这一段完成。最后一段完成就是已连接。 */
     fun stageDone(now: Long) {
         if (state != CONNECTING) return
+        advance(now)
+        changed()
+    }
+
+    private fun advance(now: Long) {
         ms[stage] = (now - stageStartedAt).toInt()
         stageStartedAt = now
         hint = ""
@@ -114,12 +120,13 @@ object Session {
         } else {
             stage++
         }
-        changed()
     }
 
-    /** 第 [n] 段（从 0 数）到了：把它和它前面还没完成的段都记成完成。 */
+    /** 同一条通知补齐多段时，各段仍单独计时，界面只刷新一次。 */
     fun reach(n: Int, now: Long) {
-        while (state == CONNECTING && stage <= n) stageDone(now)
+        if (state != CONNECTING || stage > n) return
+        while (state == CONNECTING && stage <= n) advance(now)
+        changed()
     }
 
     fun fail(error: String, hint: String, now: Long, broken: Int = stage) {
@@ -148,6 +155,6 @@ object Session {
     }
 
     private fun changed() {
-        for (i in listeners.indices) listeners[i].run()
+        for (l in listeners) l.run()
     }
 }

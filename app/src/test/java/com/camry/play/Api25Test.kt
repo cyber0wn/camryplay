@@ -32,7 +32,7 @@ class Api25Test {
     @Test
     fun everyScreenBuildsOnApi25() {
         for (state in arrayOf("idle", "run", "fail", "ok")) open("demo" to state, "night" to 1)
-        for (sheet in arrayOf("phones", "export", "quick")) open("demo" to "ok", "sheet" to sheet)
+        for (sheet in arrayOf("phones", "export", "update", "upload", "quick")) open("demo" to "ok", "sheet" to sheet)
         for (page in 1..6) open("demo" to "ok", "page" to page, "logs" to "1", "key" to 1)
         for (tab in 0..2) open("demo" to "ok", "page" to MainActivity.DEBUG_PAGE, "tab" to tab)
     }

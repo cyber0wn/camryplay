@@ -21,12 +21,15 @@ fun debugPage(a: MainActivity): Page {
         a.debugTab = it
         a.show(a.page)
     }
+    val rightBar = a.row(10)
+    rightBar.add(tabs)
+    rightBar.add(a.btn("日志", R.drawable.ic_log) { a.show(MainActivity.LOG_PAGE) }, WRAP, 38)
     val body = when (a.debugTab) {
         1 -> hudTab(a)
         2 -> musicTab(a)
         else -> statusTab(a)
     }
-    return Page(body, tabs)
+    return Page(body, rightBar)
 }
 
 private fun clockNow(): String = StringBuilder(12).also { com.camry.play.Logs.clock(it, System.currentTimeMillis()) }.substring(0, 8)

@@ -57,11 +57,13 @@ object Car : HudFeed.Out {
         null
     }.orEmpty()
 
-    /** 正在播放的曲目；没有时歌名是空的。只在主线程读写。 */
+    /** 正在播放的曲目、播放状态与进度（毫秒）；没有时歌名是空的。只在主线程读写。 */
     var title = ""
     var artist = ""
     var album = ""
     var playing = false
+    var elapsedMs = 0L
+    var durationMs = 0L
     var onTrack: Runnable? = null
 
     /** 调试页能发的几种转向，和它们对应的手机动作编号。 */
@@ -88,10 +90,9 @@ object Car : HudFeed.Out {
     private var guard: SharedPreferences? = null
     // 上一次发转向失败的原因：同一个原因只记一次日志，免得导航时每秒一行
     private var turnProblem: String? = null
-    // HUD 上现在是哪个转向，没有是 -1。HudFeed 的线程写，车机线程补发时读
-    @Volatile private var shownTurn = -1
-    @Volatile private var shownDistance = 0
-    @Volatile private var shownRoad = ""
+    // HUD 上当前的转向快照，打包为不可变对象保证跨线程原子可见
+    private class ShownTurn(val maneuver: Int, val distance: Int, val road: String)
+    @Volatile private var shown: ShownTurn? = null
     // 仪表指南针。[heading]、[locations] 只在车机线程用
     private val heading = Heading()
     private var locations: LocationManager? = null
@@ -117,10 +118,10 @@ object Car : HudFeed.Out {
 
     /** 仪表要求重发时，等原厂那一次写完了，再把我们的箭头写回去。 */
     private val resend = Runnable {
-        val m = shownTurn
-        if (m >= 0) {
-            Logs.core("HUD 补发：动作 $m，$shownDistance 米，$shownRoad")
-            sendTurn(m, shownDistance, shownRoad, ::turnResult)
+        val cur = shown
+        if (cur != null) {
+            Logs.core("HUD 补发：动作 ${cur.maneuver}，${cur.distance} 米，${cur.road}")
+            sendTurn(cur.maneuver, cur.distance, cur.road, ::turnResult)
         } else if (heading.dir >= 0) {
             clearTurn(::turnResult)
         }
@@ -180,7 +181,7 @@ object Car : HudFeed.Out {
         override fun attached() {
             val p = pioneer ?: return
             val looper = Looper.myLooper() ?: return
-            if (pal?.speed?.get(0) == '-' && speedState[0] != '+') speedState = attempt("speed", "车速类库") {
+            if (pal?.speed?.startsWith('-') == true && !speedState.startsWith('+')) speedState = attempt("speed", "车速类库") {
                 p.openSpeed(this, looper)
                 "+车速脉冲"
             }
@@ -219,8 +220,9 @@ object Car : HudFeed.Out {
 
         if (!meter) meterState = attempt("meter", "仪表类库") {
             p.openMeter()
+            val mapName = if (p.amap()) "高德" else "腾讯"
             meter = true
-            "+已接上，地图是${if (p.amap()) "高德" else "腾讯"}"
+            "+已接上，地图是$mapName"
         }
         // 接不上不影响别的，只是箭头被原厂盖掉时不会补发
         if (meter && !meterAsks) attempt("meterAsks", "仪表回调") {
@@ -228,19 +230,22 @@ object Car : HudFeed.Out {
             meterAsks = true
             "+已接上"
         }
-        if (nightState[0] != '+') nightState = attempt("night", "昼夜类库") {
+        if (!nightState.startsWith('+')) nightState = attempt("night", "昼夜类库") {
             val now = p.openNight(fromCar)
             fromCar.night(now)
             "+跟车灯"
         }
 
-        if (sourceState[0] != '+') sourceState = attempt("source", "音源类库") {
+        if (!sourceState.startsWith('+')) sourceState = attempt("source", "音源类库") {
             p.openSource(fromCar)
-            p.giveMic(app.packageName)        // 上次在录音时进程死了的话，麦克风还记在我们名下
+            try {
+                p.giveMic(app.packageName)        // 上次在录音时进程死了的话，麦克风还记在我们名下
+            } catch (_: Throwable) {
+            }
             "+已接上"
         }
 
-        if (voiceState[0] != '+') voiceState = attempt("voice", "按键类库") {
+        if (!voiceState.startsWith('+')) voiceState = attempt("voice", "按键类库") {
             p.openKeys(app, fromCar)
             "+已接上"
         }
@@ -249,10 +254,10 @@ object Car : HudFeed.Out {
         if (pal == null) {
             val l = Pal(Handler(looper), fromCar)
             l.wantSpeed = true
-            l.wantNight = nightState[0] != '+'
+            l.wantNight = !nightState.startsWith('+')
             if (l.bind(app)) pal = l else Logs.warn("车机上没有适配层服务，方控收不到")
         }
-        if (pal == null && speedState[0] != '+') speedState = attempt("speed", "车速类库") {
+        if (pal == null && !speedState.startsWith('+')) speedState = attempt("speed", "车速类库") {
             p.openSpeed(fromCar, looper)
             "+车速脉冲"
         }
@@ -294,15 +299,15 @@ object Car : HudFeed.Out {
     /** 车速那一行的说明：适配层给的优先，其次车速脉冲。 */
     fun speedText(): String {
         val p = pal?.speed
-        val state = if (p != null && p[0] == '+') "+适配层服务" else if (speedState[0] == '+') speedState else p ?: speedState
-        return if (state[0] == '+' && speed >= 0) "$state，现在 $speed km/h" else state
+        val state = if (p != null && p.startsWith('+')) "+适配层服务" else if (speedState.startsWith('+')) speedState else p ?: speedState
+        return if (state.startsWith('+') && speed >= 0) "$state，现在 $speed km/h" else state
     }
 
     /** 昼夜那一行的说明。 */
     fun nightText(): String {
-        if (nightState[0] == '+') return nightState
+        if (nightState.startsWith('+')) return nightState
         val p = pal?.night ?: return nightState
-        return if (p[0] == '+') "+适配层服务" else nightState
+        return if (p.startsWith('+')) "+适配层服务" else nightState
     }
 
     private fun pressed(k: Int) {
@@ -339,42 +344,57 @@ object Car : HudFeed.Out {
     /**
      * 手机导航期间（而且指南针开关开着）让仪表的指南针跟着车头转。每次导航信息变了都会叫，没变化就立刻返回。
      * 只在这期间收 GPS 和陀螺仪。结束时把方向作废：不再更新的指针会指错，不如交还原厂。
+     * 所有状态切换统一在 car 线程内串行执行，避免快速重连时 follow/unfollow 乱序导致 GPS/陀螺仪泄漏。
      */
     fun compass(on: Boolean) {
         val h = car ?: return
-        if (on == following) return
-        following = on
-        h.post { if (on) follow() else unfollow() }
+        h.post {
+            if (on == following) return@post
+            if (on) follow() else unfollow()
+        }
     }
 
     @SuppressLint("MissingPermission")        // 目标版本 22，安装时就给了
     private fun follow() {
+        val loc = locations ?: return
         try {
-            locations?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, onFix, Looper.myLooper())
-        } catch (e: Exception) {
+            loc.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, onFix, Looper.myLooper())
+            following = true
+        } catch (e: Throwable) {
             Logs.warn("指南针用不了：${e.message ?: e.javaClass.simpleName}")
             return
         }
         // 接不上不影响别的，只是指针 1 秒才动一次
         val looper = Looper.myLooper() ?: return
         attempt("gyro", "陀螺仪类库") {
+            pioneer?.closeGyro()
             pioneer?.openGyro(fromCar, looper)
             "+已接上"
         }
     }
 
     private fun unfollow() {
-        locations?.removeUpdates(onFix)
-        pioneer?.closeGyro()
+        following = false
+        try {
+            locations?.removeUpdates(onFix)
+        } catch (e: Throwable) {
+            Logs.warn("停止 GPS 指南针失败：${e.message ?: e.javaClass.simpleName}")
+        }
+        try {
+            pioneer?.closeGyro()
+        } catch (e: Throwable) {
+            Logs.warn("停止陀螺仪失败：${e.message ?: e.javaClass.simpleName}")
+        }
         val sent = heading.dir >= 0
         heading.reset()
-        if (sent) clearTurn(::turnResult)
+        // 若正在显示 HUD 转向箭头，用 sendNavi() 保留箭头、只清指南针方向，避免误擦当前转向提示
+        if (sent) sendNavi()
     }
 
     /** 把现在该有的重发一遍：有箭头就连箭头带方向，没有就只发方向，仪表上别人留下的箭头会清掉。 */
     fun sendNavi() {
-        val m = shownTurn
-        if (m >= 0) sendTurn(m, shownDistance, shownRoad, ::turnResult) else clearTurn(::turnResult)
+        val cur = shown
+        if (cur != null) sendTurn(cur.maneuver, cur.distance, cur.road, ::turnResult) else clearTurn(::turnResult)
     }
 
     /** 把曲目显示到仪表。三个都给空串是清掉。 */
@@ -391,12 +411,21 @@ object Car : HudFeed.Out {
         }
     }
 
+    /** 正在从车机读回「导航混音」状态：此时同步回 Prefs 不再反向触发 writeDuck 形成死循环。 */
+    @Volatile
+    private var syncingDuck = false
+
     /** 让「播报降音」开关跟车机的「导航混音」一致，变了才叫 [changed]。都在主线程上。 */
     fun readDuck(changed: () -> Unit) = onCar(null) { p ->
         val now = p.duck()
         main.post {
             if ((now == 0 || now == 1) && Prefs[Prefs.DUCK] != now) {
-                Prefs[Prefs.DUCK] = now
+                syncingDuck = true
+                try {
+                    Prefs[Prefs.DUCK] = now
+                } finally {
+                    syncingDuck = false
+                }
                 changed()
             }
         }
@@ -405,6 +434,7 @@ object Car : HudFeed.Out {
 
     /** 开关动了，改车机的「导航混音」。没改成就照实际情况拨回去，叫 [failed]。 */
     fun writeDuck(failed: () -> Unit) {
+        if (syncingDuck) return
         val on = Prefs.on(Prefs.DUCK)
         onCar({
             if (it == null) Logs.core("车机的导航混音：${if (on) "音乐衰减输出" else "直混"}")
@@ -434,18 +464,17 @@ object Car : HudFeed.Out {
 
     // 导航时的转向（HudFeed 调，每秒最多一次）：出现、换转向、收回记核心日志，只是距离变了不记；失败的原因变了才记
     override fun turn(maneuver: Int, distance: Int, road: String) {
-        if (maneuver != shownTurn || road != shownRoad) {
-            Logs.core("HUD ${if (shownTurn < 0) "显示" else "换成"}：动作 $maneuver，$distance 米，$road（车速 $speed）")
+        val prev = shown
+        if (prev == null || maneuver != prev.maneuver || road != prev.road) {
+            Logs.core("HUD ${if (prev == null) "显示" else "换成"}：动作 $maneuver，$distance 米，$road（车速 $speed）")
         }
-        shownDistance = distance
-        shownRoad = road
-        shownTurn = maneuver
+        shown = ShownTurn(maneuver, distance, road)
         sendTurn(maneuver, distance, road, ::turnResult)
     }
 
     override fun clear(why: String) {
         Logs.core("HUD 收回：$why")
-        shownTurn = -1
+        shown = null
         clearTurn(::turnResult)
     }
 

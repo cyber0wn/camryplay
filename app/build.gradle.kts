@@ -19,7 +19,11 @@ abstract class NativeBin @Inject constructor(private val exec: ExecOperations) :
 
     @TaskAction
     fun build() {
-        val targets = mapOf("armeabi-v7a" to "armv7a-linux-androideabi23", "arm64-v8a" to "aarch64-linux-android23")
+        val targets = mapOf(
+            "armeabi-v7a" to "armv7a-linux-androideabi23",
+            "arm64-v8a" to "aarch64-linux-android23",
+            "x86_64" to "x86_64-linux-android23",
+        )
         for ((abi, target) in targets) {
             val dir = out.get().dir(abi).asFile
             dir.mkdirs()
@@ -85,16 +89,28 @@ android {
         // 最低版本就是车机的版本：只为这一台车机写。
         minSdk = 25
         targetSdk = 22
-        versionCode = 56
-        versionName = "0.2.16-CamryUI"
+        versionCode = 61
+        versionName = "0.2.22-CamryUI"
         ndk { abiFilters += "armeabi-v7a" }
         // 「调试」页列不列在左边：默认列，打包时加 -PdebugPage=false 就不列。发版的流程加了它。
         buildConfigField("boolean", "DEBUG_PAGE", (findProperty("debugPage") != "false").toString())
+        // 在线升级配置：默认绑定到 cyber0wn/camryplay GitHub Releases，也支持自建 DiPlay v1 服务，均可在应用内覆盖。
+        val updateApiBase = ((findProperty("updateApiBaseUrl") as String?)
+            ?: System.getenv("CAMRYPLAY_UPDATE_API_BASE_URL") ?: "").trim().trimEnd('/')
+        val updateAppId = ((findProperty("updateAppId") as String?) ?: "camryplay").trim()
+        val updateChannel = ((findProperty("updateChannel") as String?) ?: "stable").trim().lowercase()
+        val updateGithubRepo = ((findProperty("updateGithubRepo") as String?)
+            ?: System.getenv("CAMRYPLAY_UPDATE_GITHUB_REPO") ?: "cyber0wn/camryplay").trim()
+        require(updateChannel in setOf("stable", "beta", "alpha")) { "updateChannel must be stable, beta or alpha" }
+        buildConfigField("String", "UPDATE_API_BASE_URL", "\"$updateApiBase\"")
+        buildConfigField("String", "UPDATE_APP_ID", "\"$updateAppId\"")
+        buildConfigField("String", "UPDATE_CHANNEL", "\"$updateChannel\"")
+        buildConfigField("String", "UPDATE_GITHUB_REPO", "\"$updateGithubRepo\"")
     }
     buildTypes {
         debug {
-            // 只为了能装进电脑上的 64 位模拟器看界面。
-            ndk { abiFilters += "arm64-v8a" }
+            // 只为了能装进电脑上的 64 位模拟器（ARM64 / x86_64）看界面。
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
             isMinifyEnabled = true

@@ -5,6 +5,8 @@ import android.os.SystemClock
 import com.camry.play.ui.exportSheet
 import com.camry.play.ui.phonesSheet
 import com.camry.play.ui.quickSheet
+import com.camry.play.ui.updateSheet
+import com.camry.play.ui.uploadSheet
 
 /**
  * 只在调试版里用：没有车机和手机时，用启动参数摆出各种状态看界面。正式版里这段代码会被裁掉。
@@ -30,7 +32,10 @@ object Demo {
                 else -> Wired.start(a, it)
             }
         }
-        if (i.hasExtra("night")) Car.night = i.getIntExtra("night", 0) != 0
+        if (i.hasExtra("night")) {
+            Prefs[Prefs.APPEARANCE] = 0
+            Car.night = i.getIntExtra("night", 0) != 0
+        }
         when (i.getStringExtra("demo")) {
             "idle" -> {
                 Session.end()
@@ -111,6 +116,9 @@ object Demo {
             Car.title = "海边的周末"
             Car.artist = "木吉他合集"
             Car.album = "夏日公路"
+            Car.playing = true
+            Car.elapsedMs = 84_000L
+            Car.durationMs = 232_000L
             Car.speed = 62
         }
         if (i.hasExtra("tab")) a.debugTab = i.getIntExtra("tab", 0)
@@ -121,6 +129,8 @@ object Demo {
         when (i.getStringExtra("sheet")) {
             "phones" -> a.openOverlay(::phonesSheet)
             "export" -> a.openOverlay(::exportSheet)
+            "update" -> a.openOverlay(::updateSheet)
+            "upload" -> a.openOverlay(::uploadSheet)
             "quick" -> {
                 a.showProjection()
                 a.openOverlay(::quickSheet)

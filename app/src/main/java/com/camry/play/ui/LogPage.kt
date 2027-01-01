@@ -29,26 +29,42 @@ fun logPage(a: MainActivity): Page {
     val cur = LogRing.Cursor(SHOWN)
     val sb = StringBuilder(16)
 
+    class RowHolder(val time: TextView, val warn: View, val text: TextView, var tone: Int = -1)
+
     val adapter = object : BaseAdapter() {
         override fun getCount() = cur.count
         override fun getItem(i: Int) = null
         override fun getItemId(i: Int) = i.toLong()
         override fun getView(i: Int, old: View?, parent: ViewGroup): View {
-            val r = old as LinearLayout? ?: a.row().apply {
-                add(a.label("", 19, c.mu).apply { typeface = Typeface.MONOSPACE }, 160, WRAP)
-                add(a.icon(R.drawable.ic_warn, c.warn), 20, 20, mr = 8)
-                add(a.label("", 22), 0, WRAP, 1f)
-                layoutParams = AbsListView.LayoutParams(MATCH, a.dp(47))
+            val r: LinearLayout
+            val h: RowHolder
+            if (old is LinearLayout && old.tag is RowHolder) {
+                r = old
+                h = old.tag as RowHolder
+            } else {
+                val timeView = a.label("", 19, c.mu).apply { typeface = Typeface.MONOSPACE }
+                val warnView = a.icon(R.drawable.ic_warn, c.warn)
+                val textView = a.label("", 22)
+                r = a.row().apply {
+                    add(timeView, 160, WRAP)
+                    add(warnView, 20, 20, mr = 8)
+                    add(textView, 0, WRAP, 1f)
+                    layoutParams = AbsListView.LayoutParams(MATCH, a.dp(47))
+                }
+                h = RowHolder(timeView, warnView, textView)
+                r.tag = h
             }
             sb.setLength(0)
             Logs.clock(sb, cur.time[i])
-            (r.getChildAt(0) as TextView).text = sb
+            h.time.text = sb
             val tone = cur.tone[i].toInt()
-            r.getChildAt(1).visibility = if (tone == Logs.WARN) View.VISIBLE else View.GONE
-            val t = r.getChildAt(2) as TextView
+            if (h.tone != tone) {
+                h.tone = tone
+                h.warn.visibility = if (tone == Logs.WARN) View.VISIBLE else View.GONE
+                h.text.setTextColor(if (tone == Logs.WARN) c.warn else if (tone == Logs.OK) c.ok else c.tx)
+            }
             val s = cur.text[i]!!
-            t.text = if (s.length > WIDE) s.substring(0, WIDE) else s
-            t.setTextColor(if (tone == Logs.WARN) c.warn else if (tone == Logs.OK) c.ok else c.tx)
+            h.text.text = if (s.length > WIDE) s.substring(0, WIDE) else s
             return r
         }
     }

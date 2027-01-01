@@ -234,12 +234,26 @@ object Hotspot {
         val app = context.applicationContext
         val wifi = app.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val handler = Handler(HandlerThread("hotspot").apply { start() }.looper)
+        // 系统开 Wi-Fi 期间并行握手、准备热点。手机要等 DHCP 就绪才会收到热点信息。
+        fun prewarm() {
+            if (up || started || Wired.connecting) return
+            asked = true
+            started = true
+            Bluetooth.proceed()
+            val car = RealCar()
+            val why = prepare(File(app.filesDir, "run"), conf(), car)
+            val there = why == null && car.root(EARLY) == null
+            Logs.core("热点先准备着：${car.steps}${why ?: "好了"}")
+            // 等网卡的几秒内也可能插上线。保留准备结果，有线结束后复用。
+            if (there && !Wired.connecting) bring(app, early = true)
+        }
         val follow = Runnable {
             // 看现在的状态，不看通知里带的：排着队的通知可能已经过时
             val now = wifi.wifiState
             val gone = !File("$NET/$IFACE").exists()
             val casting = up && active      // 先记下：网卡可能已经没了，下面会把 up 清掉
-            if (stale || up && gone) {
+            val tornDown = stale || up && gone
+            if (tornDown) {
                 if (!gone) examine(File(app.filesDir, "run"))
                 up = false
                 started = false
@@ -253,6 +267,8 @@ object Hotspot {
             stale = false
             if (now == WifiManager.WIFI_STATE_ENABLED) {
                 if (!up) if (Wired.connecting) Logs.core("正在连有线，热点等它连完再起") else bring(app)
+            } else if (now == WifiManager.WIFI_STATE_ENABLING && !asked && !tornDown) {
+                prewarm()
             } else if (now == WifiManager.WIFI_STATE_DISABLED || now == WifiManager.WIFI_STATE_UNKNOWN) {
                 val since = SystemClock.uptimeMillis() - reopened
                 if (since < OPENING_MS) return@Runnable     // 刚发了打开的命令，还没轮到；到时候 [recheck] 再看
@@ -268,18 +284,7 @@ object Hotspot {
                     asked = true
                     Logs.core("系统 Wi-Fi 没开，先把它打开")
                     if (!wifi.setWifiEnabled(true)) failed("车机的 Wi-Fi 打不开")
-                    else if (!Wired.connecting) {
-                        // 系统开 Wi-Fi 要三四秒：蓝牙这时就能去连手机，握手和鉴权正好同时做；
-                        // 热点还没好，名称和密码压着，等 [up] 再发（见 Iap2Session.hotspot）
-                        started = true
-                        Bluetooth.proceed()
-                        val car = RealCar()
-                        val why = prepare(File(app.filesDir, "run"), conf(), car)
-                        val there = why == null && car.root(EARLY) == null
-                        Logs.core("热点先准备着：${car.steps}${why ?: "好了"}")
-                        // 系统的网卡一出现就起，不等它报告开好：中间它固定要睡 1 秒。没起成的话等它开好照常再起
-                        if (there) bring(app, early = true)
-                    }
+                    else prewarm()
                 } else {
                     // 白准备了：放行的规则撤掉
                     if (ready != null) Root.run(STOP)
@@ -289,14 +294,20 @@ object Hotspot {
             }
         }
         recheck = follow
-        // Wi-Fi 还没开好的不用管：开好了自己会来通知。这时跑 [follow] 会当成没打开
-        freed = Runnable { if (!up && wifi.wifiState == WifiManager.WIFI_STATE_ENABLED) follow.run() }
+        // 有线提前结束时也能利用开 Wi-Fi 的剩余时间。尚未开始打开时不判为失败。
+        freed = Runnable {
+            if (!up && !Wired.connecting) when (wifi.wifiState) {
+                WifiManager.WIFI_STATE_ENABLED -> follow.run()
+                WifiManager.WIFI_STATE_ENABLING -> prewarm()
+            }
+        }
         tellWhy = Runnable { record(WHY_OFF, File(app.filesDir, "run/wifi.txt"), "车机 Wi-Fi") }
         again = Runnable {
             asked = false
             follow.run()
         }
         this.handler = handler
+        Startup.mark("开始检查 Wi-Fi")
         Session.listen(onSession)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = follow.run()
@@ -444,6 +455,7 @@ object Hotspot {
         override fun listen(socket: File) {
             link = DhcpLink(socket, {
                 Logs.core("手机已入网：${it.ip} ${it.host}")
+                Startup.mark("手机已拿到地址")
                 Bluetooth.entered()
                 onChange?.run()
             }, ::dhcpGone).also { it.open() }
@@ -472,6 +484,11 @@ object Hotspot {
         val t = SystemClock.uptimeMillis()
         val band5 = Prefs[Prefs.BAND] == 0
         problem = ""
+        // 系统 Wi-Fi 已开时也立刻放行蓝牙，让蓝牙串口握手/鉴权与热点启动完全并行
+        if (!started) {
+            started = true
+            Bluetooth.proceed()
+        }
         val car = RealCar()
         val why = bring(File(app.filesDir, "run"), conf(), band5, car)
         Logs.core("热点各步用时：${car.steps}防火墙和登记 ${laid(app)}")
@@ -482,6 +499,7 @@ object Hotspot {
             val where = "信道 ${channel(band5)}${if (!band5) "" else if (wide) "，40 MHz" else "，没换成 40 MHz，只有 20 MHz"}"
             state = "+${ssid()}，$where"
             dhcpState = "+已就绪"
+            Startup.mark("热点就绪")
             Logs.core("热点已起来：${ssid()}，$where，用了 ${SystemClock.uptimeMillis() - t} 毫秒")
             Bluetooth.proceed()
             Share.sync(app)
@@ -504,13 +522,26 @@ object Hotspot {
         "-网卡没了"
     }
 
-    /** DHCP 程序退出了：这时那段 root 脚本正在把热点收掉。 */
+    /** DHCP 异常退出自动自愈的限频时间戳（每 30 秒最多自动拉起一次）。只在 hotspot 线程上用。 */
+    private var dhcpRecoveredAt = -30_000L
+
+    /** DHCP 程序退出了：统一转到 hotspot 线程处理，若系统 Wi-Fi 仍开启则自动尝试重建，避免行车中途热点永久失效。 */
     private fun dhcpGone() {
-        if (!up) return
-        up = false
-        state = "-已停"
-        dhcpState = "-DHCP 程序退出了"
-        failed("DHCP 程序退出了，热点已停")
+        val h = handler ?: return
+        h.post {
+            if (!up) return@post
+            up = false
+            started = false
+            state = "-已停"
+            dhcpState = "-DHCP 程序退出了"
+            failed("DHCP 程序退出了，热点已停")
+            val now = SystemClock.uptimeMillis()
+            if (now - dhcpRecoveredAt >= 30_000L) {
+                dhcpRecoveredAt = now
+                Logs.core("DHCP 异常退出，2 秒后自动尝试重建热点")
+                h.postDelayed(again, 2000L)
+            }
+        }
     }
 
     /** 这次起的热点换成 40 MHz 了没有。 */
@@ -625,7 +656,9 @@ class DhcpLink(private val path: File, private val onLease: (Lease) -> Unit, pri
     /** DHCP 程序连上来了。 */
     val ready = CountDownLatch(1)
 
+    @Volatile
     private var server: android.net.LocalServerSocket? = null
+    @Volatile
     private var holder: android.net.LocalSocket? = null
 
     @Volatile
@@ -664,13 +697,14 @@ class DhcpLink(private val path: File, private val onLease: (Lease) -> Unit, pri
         val srv = server ?: return
         server = null
         try {
-            // 先两头都停掉再关：读的那条线程正卡在读上，光 close 不会真的断开，DHCP 程序那头收不到挂断
-            peer?.shutdownInput()
-            peer?.shutdownOutput()
-            peer?.close()
-            srv.close()
-            holder?.close()
-        } catch (e: IOException) {
+            // 先两头都停掉再关：读或 accept 线程正卡着，光 close 可能叫不醒，DHCP 程序那头也收不到挂断
+            runCatching { peer?.shutdownInput() }
+            runCatching { peer?.shutdownOutput() }
+            runCatching { peer?.close() }
+            runCatching { holder?.shutdownInput() }
+            runCatching { srv.close() }
+            runCatching { holder?.close() }
+        } catch (_: Exception) {
         }
         peer = null
         holder = null

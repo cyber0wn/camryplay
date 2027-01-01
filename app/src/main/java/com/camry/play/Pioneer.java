@@ -79,8 +79,8 @@ final class Pioneer {
     private SettingServerController setting;
     private MeterServiceListener meterListener;
     private WeakReference<MeterServiceListener> meterRef;
-    private final MeterNaviInfo navi = new MeterNaviInfo();
-    private final MeterAudioIQTInfo track = new MeterAudioIQTInfo();
+    private MeterNaviInfo navi;
+    private MeterAudioIQTInfo track;
 
     private MiscController misc;
     // 监听器自己拿着：车机那边只存弱引用，我们不拿着它就被回收了
@@ -101,6 +101,11 @@ final class Pioneer {
     void openMeter() {
         setting = SettingServerController.getInstance();
         meter = MeterServiceController.getInstance();
+        if (setting == null || meter == null) {
+            throw new IllegalStateException("原厂仪表或设置服务尚未就绪");
+        }
+        navi = new MeterNaviInfo();
+        track = new MeterAudioIQTInfo();
     }
 
     /**
@@ -218,6 +223,7 @@ final class Pioneer {
     /** 开始跟车灯。返回现在是不是黑夜；读不到时抛错。回调在调用这个方法的线程上。 */
     boolean openNight(final Events events) {
         misc = MiscController.getInstance();
+        if (misc == null) throw new IllegalStateException("昼夜服务未就绪");
         boolean now = night();
         miscListener = new MiscManagerListener() {
             @Override
@@ -225,8 +231,8 @@ final class Pioneer {
                 // 不用回调带的值：它和读取接口的白天黑夜是不是同一个方向没有确认过，重新读一次最稳
                 try {
                     events.night(night());
-                } catch (IllegalStateException e) {
-                    // 这一次没读到：保持原样
+                } catch (Throwable e) {
+                    // 这一次没读到或服务异常：保持原样，不能弄崩车机线程
                 }
             }
         };
@@ -248,11 +254,16 @@ final class Pioneer {
     /** 开始收车速脉冲。回调在 [looper] 的线程上，每个脉冲周期一次。 */
     void openSpeed(final Events events, Looper looper) {
         GpsChipsController gps = GpsChipsController.getInstance();
+        if (gps == null) throw new IllegalStateException("车速服务未就绪");
         speedListener = new GpsChipsListener(looper) {
             @Override
             public void OnSpeedChanged(GpsChipsController.GC_Speed s) {
+                if (s == null || !Float.isFinite(s.speed)) return;
                 // 米每秒，倒车是负的
-                events.speed((int) (Math.abs(s.speed) * 3.6f + 0.5f));
+                try {
+                    events.speed((int) (Math.abs(s.speed) * 3.6f + 0.5f));
+                } catch (Throwable ignored) {
+                }
             }
         };
         speedRef = new WeakReference<>(speedListener);
@@ -262,10 +273,16 @@ final class Pioneer {
     /** 开始收陀螺仪，不用了要 [closeGyro]。回调在 [looper] 的线程上。 */
     void openGyro(final Events events, Looper looper) {
         GpsChipsController gps = GpsChipsController.getInstance();
+        if (gps == null) throw new IllegalStateException("陀螺仪服务未就绪");
+        closeGyro();
         gyroListener = new GpsChipsListener(looper) {
             @Override
             public void OnGyroscopeInfoChanged(GpsChipsController.GC_Gyro g) {
-                events.gyro(-g.valueZ, g.interval);       // 竖直轴，往左转是正的
+                if (g == null || !Float.isFinite(g.valueZ)) return;
+                try {
+                    events.gyro(-g.valueZ, g.interval);       // 竖直轴，往左转是正的
+                } catch (Throwable ignored) {
+                }
             }
         };
         gyroRef = new WeakReference<>(gyroListener);
@@ -274,7 +291,11 @@ final class Pioneer {
 
     void closeGyro() {
         if (gyroRef == null) return;
-        GpsChipsController.getInstance().removeListener(gyroRef);
+        try {
+            GpsChipsController gps = GpsChipsController.getInstance();
+            if (gps != null) gps.removeListener(gyroRef);
+        } catch (Throwable ignored) {
+        }
         gyroRef = null;
         gyroListener = null;
     }
@@ -296,40 +317,47 @@ final class Pioneer {
             private boolean mode;
 
             @Override
-            public boolean onKeyEvent(KeyEvent e) {
-                int code = e.getKeyCode();
-                boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-                boolean first = down && e.getRepeatCount() == 0;
-                if (code == KEY_VOICE) {
-                    if (first) voice = events.voice(true);
-                    boolean ours = voice;
-                    if (!down && ours) {
-                        voice = false;
-                        events.voice(false);
+            public synchronized boolean onKeyEvent(KeyEvent e) {
+                if (e == null) return false;
+                try {
+                    int code = e.getKeyCode();
+                    boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+                    boolean first = down && e.getRepeatCount() == 0;
+                    if (code == KEY_VOICE) {
+                        if (first) voice = events.voice(true);
+                        boolean ours = voice;
+                        if (!down && ours) {
+                            voice = false;
+                            events.voice(false);
+                        }
+                        return ours;
                     }
-                    return ours;
-                }
-                if (code == KEY_PHONE) {
-                    if (first) phone = events.phone(true);
-                    boolean ours = phone;
-                    if (!down && ours) {
-                        phone = false;
-                        events.phone(false);
+                    if (code == KEY_PHONE) {
+                        if (first) phone = events.phone(true);
+                        boolean ours = phone;
+                        if (!down && ours) {
+                            phone = false;
+                            events.phone(false);
+                        }
+                        return ours;
                     }
-                    return ours;
+                    if (code == KEY_MODE) {
+                        if (first) mode = events.mode();
+                        boolean ours = mode;
+                        if (!down) mode = false;
+                        if (ours) return true;
+                    }
+                    if (first) events.otherKey(code);
+                    return false;
+                } catch (Throwable ignored) {
+                    return false;
                 }
-                if (code == KEY_MODE) {
-                    if (first) mode = events.mode();
-                    boolean ours = mode;
-                    if (!down) mode = false;
-                    if (ours) return true;
-                }
-                if (first) events.otherKey(code);
-                return false;
             }
         };
         keyRef = new WeakReference<>(keyListener);
-        KeyManagerController.getInstance(context).registerKeyManagerListener(keyRef, BEFORE_SYSTEM);
+        KeyManagerController km = KeyManagerController.getInstance(context);
+        if (km == null) throw new IllegalStateException("按键服务未就绪");
+        km.registerKeyManagerListener(keyRef, BEFORE_SYSTEM);
     }
 
     // ---------------------------------------------------------------- 音源、麦克风
@@ -340,6 +368,7 @@ final class Pioneer {
     /** 开始收音源变化。回调在调用这个方法的线程上。 */
     void openSource(final Events events) {
         MediaController m = MediaController.getInstance();
+        if (m == null) throw new IllegalStateException("音源服务未就绪");
         mediaListener = new MediaListener() {
             // 车机上两个都有，没确认它叫的是哪一个。收到只是去重新读一次，叫两遍也没关系
             @Override
@@ -383,12 +412,15 @@ final class Pioneer {
 
     /** 车机记着的联网方式，见 [WifiMode]。读不出回 -1。 */
     static int wifiMode() {
+        DataManager dm = DataManager.getInstance();
+        if (dm == null) return -1;
         byte[] data = new byte[4];
         Integer size = new Integer(4);        // 必须是新建的对象，见类注释
-        return DataManager.getInstance().GetDataInfo(WIFI_MODE, data, size) == 0 ? data[0] : -1;
+        return dm.GetDataInfo(WIFI_MODE, data, size) == 0 ? data[0] : -1;
     }
 
     static boolean wifiMode(int mode) {
-        return DataManager.getInstance().SetDataInfo(WIFI_MODE, new byte[]{(byte) mode}, 1) == 0;
+        DataManager dm = DataManager.getInstance();
+        return dm != null && dm.SetDataInfo(WIFI_MODE, new byte[]{(byte) mode}, 1) == 0;
     }
 }

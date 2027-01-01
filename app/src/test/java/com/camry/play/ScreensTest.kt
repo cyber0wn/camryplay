@@ -375,6 +375,8 @@ class ScreensTest {
             Prefs[Prefs.DEBUG] = 1
             shot("logs-$t", "demo" to "ok", "night" to night, "page" to MainActivity.LOG_PAGE, "logs" to "1")
             shot("export-$t", "demo" to "ok", "night" to night, "page" to MainActivity.LOG_PAGE, "sheet" to "export")
+            shot("update-$t", "demo" to "ok", "night" to night, "page" to MainActivity.BASE_PAGE, "sheet" to "update")
+            shot("upload-$t", "demo" to "ok", "night" to night, "page" to MainActivity.BASE_PAGE, "sheet" to "upload")
             Prefs[Prefs.DEBUG] = 0
             shot("logs-off-$t", "demo" to "ok", "night" to night, "page" to MainActivity.LOG_PAGE)
             shot("quick-$t", "demo" to "ok", "night" to night, "sheet" to "quick")

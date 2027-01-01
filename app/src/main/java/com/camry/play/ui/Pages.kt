@@ -18,6 +18,7 @@ import com.camry.play.Prefs
 import com.camry.play.R
 import com.camry.play.Session
 import com.camry.play.WifiMode
+import com.camry.play.update.Updater
 
 // ---------------------------------------------------------------- 首页（v3 实拍级复刻 · 方案 A）
 
@@ -64,7 +65,7 @@ fun connectPage(a: MainActivity): Page {
     metaRow.add(timingPill, WRAP, 30, ml = 2)
 
     val fixWifiPill = a.row(0, Gravity.CENTER_VERTICAL).apply {
-        background = a.pressable(c.warnSoft, 15, 1, withAlpha(c.warn, 0x66))
+        background = a.pressableGlassPill(c.warnSoft, 15, c.isNight, c.warn)
         setPadding(a.dp(12), 0, a.dp(12), 0)
         add(a.label("改成 Wi-Fi", 14, c.warnTx, 600))
         setOnClickListener { WifiMode.fix() }
@@ -74,10 +75,10 @@ fun connectPage(a: MainActivity): Page {
     heroLeft.add(infoCol, 0, WRAP, 1f)
     hero.put(heroLeft, MATCH, MATCH, Gravity.CENTER_VERTICAL)
 
-    // 右上角浮动双胶囊（方案 A：天空留白区，不遮挡白色轿车与天际线）
+    // 右上角浮动双胶囊（方案 A：天空留白区，Liquid Glass 折射高光边）
     val topRight = a.row(10, Gravity.CENTER_VERTICAL)
     val switchBtn = a.row(8, Gravity.CENTER_VERTICAL).apply {
-        background = a.pressable(c.pillBg, 21, 1, c.pillBorder)
+        background = a.pressableGlassPill(c.pillBg, 21, c.isNight)
         setPadding(a.dp(18), 0, a.dp(18), 0)
         add(a.icon(R.drawable.ic_swap, c.tx), 17, 17)
         add(a.label("切换手机", 16, c.tx, 600))
@@ -125,6 +126,7 @@ fun connectPage(a: MainActivity): Page {
                 tileSubs[idx] = tc.add(a.label("", 14, c.mu))
                 add(tc, 0, WRAP, 1f)
                 add(a.icon(R.drawable.ic_cr, withAlpha(c.mu, 0xCC)), 20, 20)
+                elevateCard(3f)
             }
             tileClicks[idx] = card
             r.add(card, 0, MATCH, 1f)
@@ -141,9 +143,10 @@ fun connectPage(a: MainActivity): Page {
     tileClicks[5]!!.setOnClickListener { a.show(MainActivity.LOG_PAGE) }
     body.add(grid, MATCH, WRAP, mb = 24)
 
-    // 3) 底部全宽胶囊控制栏（h=114dp）：已连接 100% 复刻参考图音乐控制 + 音量滑块；未连接显示 4 段链路进度
+    // 3) 底部全宽液态玻璃胶囊控制栏（h=114dp）：已连接 100% 复刻参考图音乐控制 + 音量滑块；未连接显示 4 段链路进度
     val bottomCard = FrameLayout(a).apply {
-        background = cockpitCard(c, a.dp(24).toFloat(), maxOf(1, (1.5f * a.resources.displayMetrics.density).toInt()))
+        background = cockpitCard(c, a.dp(24).toFloat(), maxOf(1, (1.6f * a.resources.displayMetrics.density).toInt()))
+        elevateCard(3f)
     }
 
     // 音乐播放器（已连接态）
@@ -160,14 +163,14 @@ fun connectPage(a: MainActivity): Page {
     fun mediaBtn(res: Int, sz: Int, boxSz: Int, key: Int): FrameLayout = FrameLayout(a).apply {
         background = a.pressable(0, boxSz / 2)
         put(a.icon(res, c.tx), sz, sz, Gravity.CENTER)
-        setOnClickListener { Cast.mediaKey(key) }
+        setOnClickListener { Cast.uiMediaKey(key) }
     }
     mediaCtrls.add(mediaBtn(R.drawable.ic_prev, 26, 50, 0), 50, 50)
     val playBtnIcon = a.icon(R.drawable.ic_pause, c.tx)
     val playBtn = FrameLayout(a).apply {
         background = a.pressable(0, 28)
         put(playBtnIcon, 28, 28, Gravity.CENTER)
-        setOnClickListener { Cast.mediaKey(2) }
+        setOnClickListener { Cast.uiMediaKey(2) }
     }
     mediaCtrls.add(playBtn, 56, 56)
     mediaCtrls.add(mediaBtn(R.drawable.ic_next, 26, 50, 1), 50, 50)
@@ -291,7 +294,7 @@ fun connectPage(a: MainActivity): Page {
             connected -> {
                 val sec = seconds(Session.total(s.ms)) + "s"
                 timingPill.visibility = View.VISIBLE
-                timingPill.background = a.pressable(c.okSoft, 15, 1, withAlpha(c.ok, 0x48))
+                timingPill.background = a.pressableGlassPill(c.okSoft, 15, c.isNight, c.ok)
                 timingIcon.setImageResource(if (wired) R.drawable.ic_bolt else R.drawable.ic_clock)
                 timingIcon.setColorFilter(c.okTx)
                 timingText.setTextColor(c.okTx)
@@ -299,7 +302,7 @@ fun connectPage(a: MainActivity): Page {
             }
             connecting -> {
                 timingPill.visibility = View.VISIBLE
-                timingPill.background = a.pressable(c.sel, 15, 1, withAlpha(c.ac, 0x48))
+                timingPill.background = a.pressableGlassPill(c.sel, 15, c.isNight, c.ac)
                 timingIcon.setImageResource(R.drawable.ic_clock)
                 timingIcon.setColorFilter(c.selTx)
                 timingText.setTextColor(c.selTx)
@@ -307,7 +310,7 @@ fun connectPage(a: MainActivity): Page {
             }
             failed -> {
                 timingPill.visibility = View.VISIBLE
-                timingPill.background = a.pressable(c.badSoft, 15, 1, withAlpha(c.bad, 0x48))
+                timingPill.background = a.pressableGlassPill(c.badSoft, 15, c.isNight, c.bad)
                 timingIcon.setImageResource(R.drawable.ic_pulse)
                 timingIcon.setColorFilter(c.bad)
                 timingText.setTextColor(c.bad)
@@ -315,7 +318,7 @@ fun connectPage(a: MainActivity): Page {
             }
             known -> {
                 timingPill.visibility = View.VISIBLE
-                timingPill.background = a.pressable(c.pillBg, 15, 1, c.pillBorder)
+                timingPill.background = a.pressableGlassPill(c.pillBg, 15, c.isNight)
                 timingIcon.setImageResource(if (wired) R.drawable.ic_bolt else R.drawable.ic_clock)
                 timingIcon.setColorFilter(c.mu)
                 timingText.setTextColor(c.mu)
@@ -333,7 +336,7 @@ fun connectPage(a: MainActivity): Page {
                 actionIcon.setColorFilter(fg)
                 actionLabel.setTextColor(fg)
                 actionLabel.text = if (armed) "确认断开" else "断开"
-                actionPill.background = if (armed) a.pressable(c.bad, 21) else a.pressable(c.badSoft, 21, 1, c.bad)
+                actionPill.background = if (armed) a.pressable(c.bad, 21) else a.pressableGlassPill(c.badSoft, 21, c.isNight, c.bad)
                 actionPill.setOnClickListener {
                     body.removeCallbacks(disarm)
                     if (armed) {
@@ -350,7 +353,7 @@ fun connectPage(a: MainActivity): Page {
                 actionIcon.visibility = View.GONE
                 actionLabel.setTextColor(c.tx)
                 actionLabel.text = "取消"
-                actionPill.background = a.pressable(c.pillBg, 21, 1, c.pillBorder)
+                actionPill.background = a.pressableGlassPill(c.pillBg, 21, c.isNight)
                 actionPill.setOnClickListener { Link.cancel() }
             }
             else -> {
@@ -466,7 +469,7 @@ fun commonPage(a: MainActivity): Page = Page(a.col().apply {
     setPadding(a.dp(22), 0, a.dp(22), 0)
     setting("外观", "本应用界面，自动时跟随车灯", a.choice(Prefs.APPEARANCE, LOOKS), true)
     setting("投屏外观", "自动时跟随车灯", a.choice(Prefs.CAR_LOOK, LOOKS))
-    setting("界面大小", "重连生效", a.sizeChoice())
+    setting("界面大小", "本应用即时生效，投屏重连生效", a.sizeChoice())
     setting("转向提示", "显示到仪表和 HUD", a.toggle(Prefs.HUD))
     setting("方向盘切歌", "左右键切换上一首、下一首", a.toggle(Prefs.WHEEL))
     setting("自动连接", "发现上次的手机时自动连接", a.toggle(Prefs.AUTO_CONNECT))
@@ -479,7 +482,7 @@ fun displayPage(a: MainActivity): Page = Page(a.col().apply {
     val h = 72
     setting("外观", "本应用界面，自动时跟随车灯", a.choice(Prefs.APPEARANCE, LOOKS), true, h)
     setting("投屏外观", "自动时跟随车灯", a.choice(Prefs.CAR_LOOK, LOOKS), h = h)
-    setting("界面大小", "重连生效", a.sizeChoice(), h = h)
+    setting("界面大小", "本应用即时生效，投屏重连生效", a.sizeChoice(), h = h)
     setting("帧率", "60 更流畅，重连生效", a.choice(Prefs.FPS, arrayOf("30", "60")), h = h)
     setting("程序坞", "CarPlay 的图标栏位置，重连生效", a.choice(Prefs.DOCK, arrayOf("左侧", "底部")), h = h)
     setting("车机顶栏", "显示车机的状态栏", a.toggle(Prefs.TOP_BAR), h = h)
@@ -546,6 +549,34 @@ fun basePage(a: MainActivity): Page = Page(a.col().apply {
     setting("热点频段", "5 GHz 更快，重连生效", a.choice(Prefs.BAND, arrayOf("5 GHz", "2.4 GHz")), h = h)
     setting("有线连接", "插上 iPhone 时走有线；无线投屏时只充电", a.toggle(Prefs.WIRED), h = h)
     setting("拦截 MODE", "投屏时 MODE 键不切音源", a.toggle(Prefs.BLOCK_MODE), h = h)
+    // 软件更新（在线检查 + 手机热点传包升级）
+    line()
+    val updRow = a.row(12)
+    val updCap = a.col(2)
+    updCap.add(a.label("软件更新", 26, weight = 500))
+    val updSub = updCap.add(a.label("", 20, Theme.c.mu))
+    updRow.add(updCap, 0, WRAP, 1f)
+    val updBtns = a.row(10)
+    updBtns.addZ(a.btn("手机传包", R.drawable.ic_phone, Btn.CTL2) { a.openOverlay(::uploadSheet) }, WRAP, 54)
+    val checkBtn = updBtns.addZ(a.btn("检查更新", R.drawable.ic_update, Btn.CTL) { a.openOverlay(::updateSheet) }, WRAP, 54)
+    updRow.add(updBtns, ml = 12)
+    add(updRow, MATCH, h)
+    fun refreshUpd() {
+        val avail = Updater.available
+        if (avail != null) {
+            updSub.text = "发现新版本 ${avail.version}，点击更新"
+            updSub.setTextColor(Theme.c.okTx)
+            checkBtn.set("立即更新", R.drawable.ic_update, Btn.PRI)
+        } else {
+            updSub.text = "当前 ${BuildConfig.VERSION_NAME} · 支持在线更新与手机传包"
+            updSub.setTextColor(Theme.c.mu)
+            checkBtn.set("检查更新", R.drawable.ic_update, Btn.CTL)
+        }
+    }
+    val onUpd = Runnable { refreshUpd() }
+    updRow.whileAttached({ Updater.listen(onUpd); refreshUpd() }, { Updater.unlisten(onUpd) })
+    refreshUpd()
+    setting("自动检查更新", "启动后定期后台静默检查（仅提示，不自动下载）", a.toggle(Prefs.AUTO_UPDATE), h = h)
     setting("停用车机语音", "省处理器；卸载前先关", a.toggle(Prefs.NO_SPEECH), h = h)
     setting("停用爱趣听", "省处理器；卸载前先关", a.toggle(Prefs.NO_FLOW), h = h)
     setting("停用车机微信", "省处理器；卸载前先关", a.toggle(Prefs.NO_WECHAT), h = h)

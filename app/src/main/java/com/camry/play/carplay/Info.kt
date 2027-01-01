@@ -45,6 +45,8 @@ object Info {
         val musicRate: Int = 48000,
         /** 程序坞放在底部。不放底部时由手机决定，它放在驾驶员那边（左侧）。 */
         val dockBottom: Boolean = false,
+        /** 应用可以先监听端口，再在后台准备图标。 */
+        val deferredIcon: Lazy<ByteArray?>? = null,
     )
 
     // ---- 音频格式。手机建一路音频流时从我们报的格式里挑一个，用一个位表示
@@ -52,6 +54,8 @@ object Info {
     const val AAC = 1
     const val OPUS = 2
     private const val OPUS_BITS = 0x70000000
+
+    fun isMusic(type: Int, audioType: String) = type == 102 || audioType == "media"
 
     /** 这个格式位是哪种编码；不认识返回 -1。 */
     fun codec(format: Int): Int = when {
@@ -80,8 +84,10 @@ object Info {
     private fun latency(type: Int, audioType: String?): Map<String, Any?> {
         val m = linkedMapOf<String, Any?>("type" to type)
         if (audioType != null) m["audioType"] = audioType
-        m["inputLatencyMicros"] = 0
-        m["outputLatencyMicros"] = 0
+        // 通话汇报接近真实值的低延迟估算，辅助 iPhone 端回声消除（AEC）窗口对齐
+        val isCall = audioType == "telephony"
+        m["inputLatencyMicros"] = if (isCall) 40_000 else 0
+        m["outputLatencyMicros"] = if (isCall) 45_000 else 0
         return m
     }
 
@@ -167,10 +173,11 @@ object Info {
             "hidDevices" to listOf(hid(TOUCH, "Touchscreen", touchDescriptor(c.width, c.height)), hid(MEDIA, "Media Keys", MEDIA_DESCRIPTOR),
                 hid(PHONE, "Phone Keys", PHONE_DESCRIPTOR)),
         )
-        if (c.icon != null) {
+        val icon = c.icon ?: c.deferredIcon?.value
+        if (icon != null) {
             info["oemIconVisible"] = true
             info["oemIconLabel"] = c.iconLabel
-            info["oemIcons"] = listOf(linkedMapOf<String, Any?>("imageData" to c.icon, "widthPixels" to 192, "heightPixels" to 192, "prerendered" to true))
+            info["oemIcons"] = listOf(linkedMapOf<String, Any?>("imageData" to icon, "widthPixels" to 192, "heightPixels" to 192, "prerendered" to true))
         }
         return Plist.encode(info)
     }

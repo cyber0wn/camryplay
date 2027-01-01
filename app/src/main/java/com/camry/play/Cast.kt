@@ -18,6 +18,7 @@ import com.camry.play.carplay.Info
 import com.camry.play.carplay.Opus
 import com.camry.play.carplay.PairStore
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.security.SecureRandom
@@ -44,7 +45,15 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
     private val rng = SecureRandom()
     private lateinit var app: Context
     private lateinit var pairs: SharedPreferences
-    private var icon: ByteArray? = null
+    // 手机最早在 /info 才需要图标。后台预热和 /info 共用同一份结果，界面线程不等它。
+    private val icon = lazy {
+        try {
+            cachedIcon(File(app.cacheDir, "carplay-icon"), BuildConfig.VERSION_CODE, ::renderIcon)
+        } catch (e: Exception) {
+            Logs.warn("车机图标加载失败：$e")
+            null
+        }
+    }
 
     @Volatile
     private var air: AirPlay? = null
@@ -129,14 +138,13 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
             Logs.warn("投屏起不来：生成不了设备身份")
             return
         }
-        identity = id
-        Bluetooth.proceed()
-        Wired.proceed()
-        // Opus 用不了不影响别的：只是通话和 Siri 的声音会留在手机上
+        // AAC 不影响 /info 能力位，不挡端口启动。Opus 在当前后台线程上加载即可。
+        Thread({
+            // 用不了不影响别的：音乐改走系统的解码器，只是多占处理器
+            Aac.load(app.filesDir)?.let { Logs.warn("自带的 AAC 解码库用不了：$it") }
+        }, "cast-aac").apply { isDaemon = true }.start()
+
         Opus.load(app.filesDir)?.let { Logs.warn("Opus 用不了：$it") }
-        // 用不了不影响别的：音乐改走系统的解码器，只是多占处理器
-        Aac.load(app.filesDir)?.let { Logs.warn("自带的 AAC 解码库用不了：$it") }
-        icon = renderIcon()
         val a = AirPlay(info(), id, this, Chip.mfi, ::random, this)
         try {
             a.start(PORT)
@@ -145,8 +153,22 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
             return
         }
         serve(a)
+        identity = id
+        Startup.mark("投屏端口就绪")
+        // 已配对手机连接只走 X25519 /pair-verify，不碰 3072 位 SRP；仅在无配对记录时立刻后台低优先级预热，
+        // 已有配对记录时延后 25 秒再低优先级预热，避免开机/重连黄金窗口双核被 BigInteger.modPow 打满
+        val hasPairs = try { pairs.all.isNotEmpty() } catch (_: Exception) { false }
+        val startSrp = {
+            Thread({ a.prepare() }, "cast-srp").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
+            }.start()
+        }
+        if (hasPairs) main.postDelayed({ if (air === a) startSrp() }, 25_000L) else startSrp()
+        Bluetooth.proceed()
+        Wired.proceed()
         Logs.core("投屏已就绪，端口 $PORT，设备号 ${id.deviceId}，车型 ${Car.model}")
-        a.prepare()
+        icon.value
     }
 
     /** 投屏服务好了：交给界面用，把先前记着的昼夜补给它。 */
@@ -159,20 +181,23 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
 
     private fun info() = Info.Config(
         Link.CAR_NAME, "Camry", "Toyota", bluetooth, Video.WIDTH, Video.HEIGHT,
-        WIDTH_MM[(Prefs[Prefs.UI_SIZE] - 1).coerceIn(0, 2)], if (Prefs.on(Prefs.FPS)) 60 else 30, icon, "Toyota", Opus.ready, Audio.outputRate(),
+        WIDTH_MM[(Prefs[Prefs.UI_SIZE] - 1).coerceIn(0, 2)], if (Prefs.on(Prefs.FPS)) 60 else 30, null, "Toyota", Opus.ready, Audio.outputRate(),
         dockBottom = Prefs.on(Prefs.DOCK),
+        deferredIcon = icon,
     )
 
     /** CarPlay 主屏上回车机的那个图标：把矢量画的标志画成 192 像素的 PNG。 */
     private fun renderIcon(): ByteArray? {
         val d = app.getDrawable(R.drawable.ic_toyota) ?: return null
         val bmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
-        d.setBounds(0, 0, 192, 192)
-        d.draw(Canvas(bmp))
-        val out = ByteArrayOutputStream(8192)
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        bmp.recycle()
-        return out.toByteArray()
+        try {
+            d.setBounds(0, 0, 192, 192)
+            d.draw(Canvas(bmp))
+            val out = ByteArrayOutputStream(8192)
+            return if (bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) out.toByteArray() else null
+        } finally {
+            bmp.recycle()
+        }
     }
 
     /** iAP2 会话要用的那一套参数。投屏还没准备好时是 null。 */
@@ -236,6 +261,14 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
         send(key)
     }
 
+    /** 界面触屏媒体按钮（0 上一首、1 下一首、2 播放暂停）：不受「方向盘切歌」与「双击暂停」设置拦截。 */
+    fun uiMediaKey(key: Int) {
+        val code = if (key == 0) Info.KEY_PREVIOUS else if (key == 1) Info.KEY_NEXT else Info.KEY_PLAY_PAUSE
+        val sent = air?.mediaKey(code) == true
+        val name = if (key == 0) "上一首" else if (key == 1) "下一首" else "播放暂停"
+        Logs.core("界面点了$name，" + if (sent) "已发给手机" else "没在投屏，没发")
+    }
+
     /** 从蓝牙音乐回来、蓝牙断开了：叫手机在投屏里接着放。发的是「播放」，已经在放也不会变成暂停。用户又换走了音源就算了。 */
     fun playOn() {
         if (Route.ours && air?.mediaKey(Info.KEY_PLAY) == true) Logs.core("从蓝牙音乐回到投屏，叫手机接着放")
@@ -259,9 +292,26 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
     @Volatile
     private var call = Iap2Session.NO_CALL
 
+    /** 切回投屏画面；若本应用在后台则一并拉到前台。 */
+    private fun showCarPlayScreen() {
+        main.post {
+            onShow?.run()
+            if (::app.isInitialized && !Video.front && Session.state == Session.CONNECTED) {
+                runCatching {
+                    app.startActivity(
+                        android.content.Intent(app, MainActivity::class.java)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+        }
+    }
+
     /**
-     * 方向盘电话键按下、松开：响铃时接听，拨出或通话中挂断。
-     * 投屏时没有电话就吞掉，什么也不做：给原厂的话它会打开蓝牙电话页，盖住投屏。
+     * 方向盘电话键按下、松开：
+     * - 闲时（已连 CarPlay、无电话）：唤出 CarPlay 拨号页面，若当前在设置页同步切回投屏画面；
+     * - 响铃时：接听并切回投屏画面；
+     * - 拨出或通话中（含通话音频流活跃兜底）：挂断。
      * 没在投屏，或者这个电话在车机自己的蓝牙电话上，返回 false，这个键就还归车机。
      */
     fun phoneKey(down: Boolean): Boolean {
@@ -269,11 +319,19 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
         if (iap == null || Route.stockCall) return false
         val c = call
         if (c == Iap2Session.NO_CALL) {
-            Logs.core("方向盘电话键按下，没有电话，不管它")
+            if (Audio.inCall) {
+                if (air?.phoneKey(Info.PHONE_DROP) != true) return false
+                Logs.core("方向盘电话键按下，通话音频活跃，已发给手机挂断")
+                return true
+            }
+            if (air?.requestUi("mobilephone:") != true) return false
+            showCarPlayScreen()
+            Logs.core("方向盘电话键按下，无电话，已唤出 CarPlay 拨号页并切回投屏")
             return true
         }
         val answer = c == Iap2Session.RINGING
         if (air?.phoneKey(if (answer) Info.PHONE_HOOK else Info.PHONE_DROP) != true) return false
+        if (answer) showCarPlayScreen()
         Logs.core(if (answer) "方向盘电话键按下，已发给手机接听" else "方向盘电话键按下，已发给手机挂断")
         return true
     }
@@ -333,6 +391,13 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
             sentTitle = ""
             sentArtist = ""
             sentAlbum = ""
+            Car.title = ""
+            Car.artist = ""
+            Car.album = ""
+            Car.playing = false
+            Car.elapsedMs = 0L
+            Car.durationMs = 0L
+            Car.onTrack?.run()
             lyrics.join()
             astray = false
             // 曲目可能比这一步先到：改好以后再发一遍，仪表才会重画
@@ -399,6 +464,13 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
             sentTitle = ""
             sentArtist = ""
             sentAlbum = ""
+            Car.title = ""
+            Car.artist = ""
+            Car.album = ""
+            Car.playing = false
+            Car.elapsedMs = 0L
+            Car.durationMs = 0L
+            Car.onTrack?.run()
             // 先把名字和图标改回去再清，仪表才会用原来的重画。这中间又连上、已经有新曲目的话就不清了
             Meter.cast(false) { if (sentTitle.isNotEmpty()) trackAgain() else if (wrote) Car.sendTrack("", "", "", null) }
             if (Session.state == Session.CONNECTING) {
@@ -465,6 +537,8 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
             Car.artist = artist
             Car.album = album
             Car.playing = playing
+            Car.elapsedMs = elapsed.coerceAtLeast(0L)
+            Car.durationMs = duration.coerceAtLeast(0L)
             Car.onTrack?.run()
             val sings = lyrics.track(title, artist, album, duration, playing, SystemClock.uptimeMillis(), elapsed)
             if (lyrics.lost != astray) {
@@ -549,6 +623,7 @@ object Cast : AirPlay.Host, Iap2Session.Io, PairStore, Video.Host {
                 main.postDelayed(darken, DARKEN_MS)
             }
             if (shown) onShow?.run()
+            else if (Boot.booting() && Prefs.on(Prefs.AUTO_START)) showCarPlayScreen()
         }
     }
 }

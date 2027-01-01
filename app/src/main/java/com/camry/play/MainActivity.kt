@@ -32,18 +32,26 @@ import com.camry.play.ui.connectPage
 import com.camry.play.ui.debugPage
 import com.camry.play.ui.displayPage
 import com.camry.play.ui.dp
+import com.camry.play.ui.elevateCard
 import com.camry.play.ui.icon
 import com.camry.play.ui.label
 import com.camry.play.ui.logPage
 import com.camry.play.ui.mediaPage
 import com.camry.play.ui.naviPage
+import com.camry.play.ui.phonesSheet
 import com.camry.play.ui.pressable
+import com.camry.play.ui.pressableGlassPill
 import com.camry.play.ui.put
 import com.camry.play.ui.quickSheet
 import com.camry.play.ui.row
 import com.camry.play.ui.space
+import com.camry.play.ui.updateSheet
+import com.camry.play.ui.updateSourceSheet
+import com.camry.play.ui.uploadSheet
 import com.camry.play.ui.weight
 import com.camry.play.ui.withAlpha
+import com.camry.play.update.UpdateUploadServer
+import java.util.EnumSet
 
 /**
  * 唯一的 Activity。三层：应用界面（左侧 160dp 窄栏 + 极简顶栏 + 当前页）、投屏画面、盖在最上面的面板。
@@ -58,6 +66,9 @@ class MainActivity : Activity() {
     private var headRight: FrameLayout? = null
     private var moreLabel: TextView? = null
     private val items = arrayOfNulls<LinearLayout>(PAGES.size)
+    /** 当前主题/缩放下的首页与默认顶栏操作缓存：切回零重建，外观或字号变化时在 [build] 中失效。 */
+    private var cachedHomeBody: View? = null
+    private var cachedDefaultActions: View? = null
 
     private lateinit var projection: Projection
     private var overlay: View? = null
@@ -65,6 +76,17 @@ class MainActivity : Activity() {
     /** 车机顶栏的高度（像素）。 */
     private var topBar = 0
     private var overlayMaker: ((MainActivity) -> View)? = null
+    /** 投屏或局域网传包进行中外观/缩放变化先挂起，等退回应用或关弹窗再重绘。 */
+    private var themeDirty = false
+    /** 用户在本次已连接会话中主动离开投屏回到主页/设置时为 true。 */
+    private var userLeftProjection = false
+    /** 界面在后台期间完成了 CarPlay 连接，回前台时自动切入投屏。 */
+    private var pendingProjection = false
+    private var paused = false
+    /** 正在从系统同步原厂应用禁用状态回 Prefs，避免反向触发 pm 命令。 */
+    private var syncingStock = false
+    /** 启动查询只回填用户还没动过的开关。 */
+    private val pendingStock = EnumSet.allOf(Stock::class.java)
 
     var page = 0
         private set
@@ -81,25 +103,33 @@ class MainActivity : Activity() {
     private val onPref: (Pref) -> Unit = {
         when (it) {
             Prefs.APPEARANCE -> applyTheme()
+            Prefs.UI_SIZE -> applyUiSize()
             Prefs.CAR_LOOK -> Cast.night(night(it))
             Prefs.TOP_BAR, Prefs.BOTTOM_BAR -> applyBars()
             Prefs.STAY_CUT -> Bluetooth.recut()
             Prefs.AUTO_START -> Boot.sync(this)
             Prefs.DUCK -> Car.writeDuck { duckChanged() }
-            Prefs.NO_SPEECH -> Stock.SPEECH.sync(this) { if (page == BASE_PAGE) show(page) }
-            Prefs.NO_FLOW -> Stock.FLOW.sync(this) { if (page == BASE_PAGE) show(page) }
-            Prefs.NO_WECHAT -> Stock.WECHAT.sync(this) { if (page == BASE_PAGE) show(page) }
-            Prefs.NO_AMAP -> Stock.AMAP.sync(this) { if (page == BASE_PAGE) show(page) }
-            Prefs.NO_TENCENT_MAP -> Stock.TENCENT_MAP.sync(this) { if (page == BASE_PAGE) show(page) }
-            Prefs.NO_EOM -> Stock.EOM.sync(this) { if (page == BASE_PAGE) show(page) }
+            Prefs.NO_SPEECH -> stockChanged(Stock.SPEECH)
+            Prefs.NO_FLOW -> stockChanged(Stock.FLOW)
+            Prefs.NO_WECHAT -> stockChanged(Stock.WECHAT)
+            Prefs.NO_AMAP -> stockChanged(Stock.AMAP)
+            Prefs.NO_TENCENT_MAP -> stockChanged(Stock.TENCENT_MAP)
+            Prefs.NO_EOM -> stockChanged(Stock.EOM)
             Prefs.NO_SIM_PAGE -> SimPage.sync { if (page == BASE_PAGE) show(page) }
             Prefs.DEBUG -> {
                 Logs.verbose = Prefs.on(Prefs.DEBUG)
                 Logs.core(if (Logs.verbose) "调试模式已打开，开始记录全部日志" else "调试模式已关闭")
-                Share.sync(this)
+                val appCtx = applicationContext
+                Thread({ Share.sync(appCtx) }, "share-sync").apply { isDaemon = true }.start()
                 if (page == LOG_PAGE) show(page)
             }
         }
+    }
+
+    private fun stockChanged(stock: Stock) {
+        if (syncingStock) return
+        pendingStock.remove(stock)
+        stock.sync(this) { if (page == BASE_PAGE) show(page) }
     }
 
     override fun onCreate(saved: Bundle?) {
@@ -114,18 +144,39 @@ class MainActivity : Activity() {
         root.addView(projection, FrameLayout.LayoutParams(MATCH, MATCH))
         pickTheme()
         Cast.night(night(Prefs.CAR_LOOK))
-        build()
+        // 界面起来以前就连上了：直接进投屏，等退回应用时再搭首页和设置栏
+        wasOn = Session.state == Session.CONNECTED
+        if (wasOn) showProjection() else build()
         Cast.onShow = Runnable { showProjection() }
         Cast.onLeave = Runnable { hideProjection() }
         Session.listen(onSession)
-        // 界面起来以前就连上了（上电时有线一两秒就出画面，界面还在搭）：直接进投屏
-        wasOn = Session.state == Session.CONNECTED
-        if (wasOn) showProjection()
-        for (s in Stock.values()) s.read(this)   // 赶在开始听设置之前：这里只是照实记下，不是用户拨的
         Prefs.listen(onPref)
-        Boot.sync(this)     // 清过数据的话设置回到默认，接收器还停着
         Car.onNight = onNight
         if (BuildConfig.DEBUG) Demo.handle(this, intent)
+        // 把 PackageManager 查询和广播组件同步移出主线程，加快冷启动首帧
+        val appCtx = applicationContext
+        Thread({
+            Boot.sync(appCtx)
+            val states = Stock.values().map { it to it.isDisabled(appCtx) }
+            root.post {
+                if (isDestroyed) return@post
+                syncingStock = true
+                try {
+                    var changed = false
+                    for ((stock, off) in states) {
+                        if (stock !in pendingStock) continue
+                        val want = if (off) 1 else 0
+                        if (Prefs[stock.pref] != want) {
+                            Prefs[stock.pref] = want
+                            changed = true
+                        }
+                    }
+                    if (changed && page == BASE_PAGE && shell != null) show(page)
+                } finally {
+                    syncingStock = false
+                }
+            }
+        }, "startup-sync").apply { isDaemon = true }.start()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -135,25 +186,43 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        paused = false
         Video.front = true
         FlowPage.moved()
         Audio.back()
         Wired.power()       // 口子过流后没电的话，这时把电打开
         Car.readDuck { duckChanged() }   // 用户可能刚在原厂的声音设置里改过
+        if (pendingProjection && Session.state == Session.CONNECTED && !userLeftProjection && !projection.active) {
+            pendingProjection = false
+            showProjection()
+        }
     }
 
-    /** 「播报降音」照车机的实际情况变了：媒体页和快捷面板上都有这个开关，重画正开着的。 */
+    /** 「播报降音」照车机的实际情况变了：媒体页和快捷面板上都有这个开关，重画正开着的。不打断传包/更新弹窗。 */
     private fun duckChanged() {
-        if (page == MEDIA_PAGE) show(page)
+        if (page == MEDIA_PAGE && shell != null) show(page)
         val make = overlayMaker
-        if (make != null) openOverlay(make)
+        if (make != null && !UpdateUploadServer.running &&
+            make != ::uploadSheet && make != ::updateSheet && make != ::updateSourceSheet
+        ) {
+            openOverlay(make)
+        }
     }
 
     override fun onPause() {
+        paused = true
         Video.front = false
         FlowPage.moved()
         Boot.left(this)
         super.onPause()
+    }
+
+    override fun onStop() {
+        if (UpdateUploadServer.running) {
+            UpdateUploadServer.stop()
+            if (overlayMaker == ::uploadSheet) closeOverlay()
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -197,6 +266,19 @@ class MainActivity : Activity() {
     /** 外观变了就重建我们自己的界面。投屏画面那一层不动。 */
     private fun applyTheme() {
         if (!pickTheme()) return
+        rebuildUi()
+    }
+
+    /** 界面大小（小 / 中 / 大）变更时实时重绘本应用界面。 */
+    private fun applyUiSize() {
+        rebuildUi()
+    }
+
+    private fun rebuildUi() {
+        if (projection.active || UpdateUploadServer.running) {
+            themeDirty = true
+            return
+        }
         build()
         val make = overlayMaker
         if (make != null) openOverlay(make)
@@ -235,6 +317,9 @@ class MainActivity : Activity() {
 
     private fun build() {
         val c = Theme.c
+        themeDirty = false
+        cachedHomeBody = null
+        cachedDefaultActions = null
         window.setBackgroundDrawable(box(c.bg))
         shell?.let { root.removeView(it) }
 
@@ -284,7 +369,7 @@ class MainActivity : Activity() {
         main.setPadding(dp(22), dp(14), dp(28), dp(22))
         val head = row(12, Gravity.CENTER_VERTICAL)
         backPill = row(6, Gravity.CENTER_VERTICAL).apply {
-            background = pressable(c.pillBg, 17, 1, c.pillBorder)
+            background = pressableGlassPill(c.pillBg, 17, c.isNight)
             setPadding(dp(14), 0, dp(16), 0)
             add(label("‹ 返回首页", 15, c.tx, 600))
             setOnClickListener { show(HOME_PAGE) }
@@ -331,7 +416,10 @@ class MainActivity : Activity() {
             t.typeface = weight(if (on) 600 else 500)
         }
         val p: Page = when (page) {
-            HOME_PAGE -> connectPage(this)
+            HOME_PAGE -> {
+                val cached = cachedHomeBody
+                if (cached != null) Page(cached) else connectPage(this).also { cachedHomeBody = it.content }
+            }
             NAVI_PAGE -> naviPage(this)
             MEDIA_PAGE -> mediaPage(this)
             DISPLAY_PAGE -> displayPage(this)
@@ -344,11 +432,28 @@ class MainActivity : Activity() {
         title?.visibility = if (sub) View.VISIBLE else View.GONE
         title?.text = PAGES[page]
         headRight!!.removeAllViews()
-        headRight!!.visibility = if (p.right != null && sub) View.VISIBLE else View.GONE
-        if (p.right != null && sub) headRight!!.addView(p.right)
+        if (sub) {
+            val rightView = p.right ?: defaultHeaderActions()
+            (rightView.parent as? android.view.ViewGroup)?.removeView(rightView)
+            headRight!!.visibility = View.VISIBLE
+            headRight!!.addView(rightView)
+        } else {
+            headRight!!.visibility = View.GONE
+        }
         content!!.removeAllViews()
+        (p.content.parent as? android.view.ViewGroup)?.removeView(p.content)
         content!!.addView(if (page == LOG_PAGE) p.content else scroll(p.content), FrameLayout.LayoutParams(MATCH, MATCH))
     }
+
+    internal fun defaultHeaderActions(): View = cachedDefaultActions ?: row(8, Gravity.CENTER_VERTICAL).apply {
+        val c = Theme.c
+        background = pressableGlassPill(c.pillBg, 17, c.isNight)
+        setPadding(dp(12), 0, dp(14), 0)
+        add(icon(R.drawable.ic_swap, c.tx), 14, 14)
+        add(label("切换手机", 14, c.tx, 600))
+        setOnClickListener { openOverlay(::phonesSheet) }
+        layoutParams = FrameLayout.LayoutParams(WRAP, dp(34))
+    }.also { cachedDefaultActions = it }
 
     /** 一屏放不下（比如显示着顶栏）时能上下滑；放得下时和直接放进去一样。日志页自己是列表，不用包。 */
     private fun scroll(v: View): View = ScrollView(this).apply {
@@ -361,11 +466,17 @@ class MainActivity : Activity() {
     private fun sessionChanged() {
         val on = Session.state == Session.CONNECTED
         moreLabel?.text = if (on) "投屏" else "更多"
-        // 断开了就离开投屏画面，回到应用。
-        if (!on && projection.active) hideProjection()
-        // 刚连上、界面就在前面：进投屏。平时是第一帧画出来时切的（Cast.onShow），但画面比解码器先到的话
-        // 那边当成「界面在后台」不切，上电时 10 次里有 3 次停在连接页（2026-12-28 台架）
-        if (on && !wasOn && Video.front && !projection.active) showProjection()
+        if (!on) {
+            userLeftProjection = false
+            pendingProjection = false
+            if (projection.active) hideProjection()
+        } else if (!wasOn) {
+            if (Video.front && !paused) {
+                if (!projection.active) showProjection()
+            } else {
+                pendingProjection = true
+            }
+        }
         wasOn = on
     }
 
@@ -375,13 +486,18 @@ class MainActivity : Activity() {
 
     fun showProjection() {
         if (Session.state != Session.CONNECTED) return
+        userLeftProjection = false
+        pendingProjection = false
         closeOverlay()
         projection.active = true
         shell?.visibility = View.GONE
     }
 
     fun hideProjection() {
+        if (Session.state == Session.CONNECTED) userLeftProjection = true
+        pendingProjection = false
         projection.active = false
+        if (shell == null || themeDirty) build()
         shell?.visibility = View.VISIBLE
         closeOverlay()
     }
@@ -398,16 +514,18 @@ class MainActivity : Activity() {
         overlay?.let { root.removeView(it) }
         overlay = null
         overlayMaker = null
+        if (themeDirty && !projection.active && !UpdateUploadServer.running) build()
     }
 
-    /** 居中的弹出面板，周围压暗。 */
+    /** 居中的 Liquid Glass 弹出面板，周围压暗。 */
     fun modal(width: Int, body: LinearLayout): View {
         val c = Theme.c
         val f = FrameLayout(this)
         f.setBackgroundColor(c.scrim)
         f.isClickable = true
-        body.background = box(c.pop, dp(20).toFloat(), maxOf(1, dp(1)), c.cardBorder)
+        body.background = com.camry.play.ui.liquidPill(c.pop, dp(24).toFloat(), maxOf(1, (1.5f * resources.displayMetrics.density).toInt()), c.isNight)
         body.setPadding(dp(34), dp(30), dp(34), dp(30))
+        body.elevateCard(6f)
         body.isClickable = true
         f.put(body, width, WRAP, Gravity.CENTER)
         return f

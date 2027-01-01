@@ -28,6 +28,7 @@ internal class HeroBackdropView(ctx: Context, private val isNight: Boolean) : Vi
     private val d = ctx.resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val featherPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val clipPath = Path()
     private val rect = RectF()
@@ -56,6 +57,19 @@ internal class HeroBackdropView(ctx: Context, private val isNight: Boolean) : Vi
                 floatArrayOf(0f, 0.45f, stopEnd),
                 Shader.TileMode.CLAMP,
             )
+            sheenPaint.shader = LinearGradient(
+                0f, 0f, 0f, h * 0.34f,
+                intArrayOf(if (isNight) 0x26CEE8FF else 0x75FFFFFF, Color.TRANSPARENT),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+            strokePaint.shader = LinearGradient(
+                0f, 0f, w, h,
+                if (isNight) intArrayOf(0x9ED2ECFF.toInt(), 0x3D78B2FF, 0x17608ADC, 0x57A2D4FF)
+                else intArrayOf(0xFFFFFFFF.toInt(), 0xA6DAEEFF.toInt(), 0x38AAD0FF, 0xE0FFFFFF.toInt()),
+                floatArrayOf(0f, 0.34f, 0.62f, 1f),
+                Shader.TileMode.CLAMP,
+            )
         }
 
         c.save()
@@ -75,11 +89,11 @@ internal class HeroBackdropView(ctx: Context, private val isNight: Boolean) : Vi
             c.drawBitmap(bmp, srcRect, dstRect, paint)
         }
         c.drawRect(rect, featherPaint)
+        c.drawRect(0f, 0f, w, h * 0.34f, sheenPaint)
         c.restore()
 
         val sw = maxOf(1f, 1.8f * d)
         strokePaint.strokeWidth = sw
-        strokePaint.color = Theme.c.heroBorder
         c.drawRoundRect(sw / 2f, sw / 2f, w - sw / 2f, h - sw / 2f, r, r, strokePaint)
     }
 
@@ -339,6 +353,10 @@ internal class AppBadgeView(ctx: Context, private val kind: Int) : View(ctx) {
                 c.drawPath(path, stroke)
             }
         }
+        // Liquid Glass 顶部内侧柔高光弧
+        fill.shader = LinearGradient(0f, 0f, 0f, h * 0.42f, 0x61FFFFFF, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h * 0.42f, fill)
+        fill.shader = null
         c.restore()
 
         if (kind == NAVI) {
@@ -471,9 +489,9 @@ internal class VolumeSliderView(ctx: Context) : View(ctx) {
         val usable = (right - left).coerceAtLeast(1f)
         val tx = left + usable * frac
 
-        // 底槽
+        // 底槽（Liquid Glass 磨砂轨道）
         fill.shader = null
-        fill.color = if (p.isNight) 0x478298BC else 0x478298BC
+        fill.color = if (p.isNight) 0x5792B0DC else 0x478298BC
         rect.set(left, cy - trackH / 2f, right, cy + trackH / 2f)
         c.drawRoundRect(rect, trackH / 2f, trackH / 2f, fill)
 
@@ -483,11 +501,16 @@ internal class VolumeSliderView(ctx: Context) : View(ctx) {
         c.drawRoundRect(rect, trackH / 2f, trackH / 2f, fill)
         fill.shader = null
 
-        // 白色圆滑块 + 柔影
+        // 白色玻璃滑块 + 柔影 + 高光边
         val thumbR = 13.5f * d
         c.drawCircle(tx, cy + 2f * d, thumbR, shadow)
         fill.color = Color.WHITE
         c.drawCircle(tx, cy, thumbR, fill)
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = maxOf(1f, d)
+        fill.color = 0x80FFFFFF.toInt()
+        c.drawCircle(tx, cy, thumbR - 0.5f * d, fill)
+        fill.style = Paint.Style.FILL
     }
 }
 
@@ -603,9 +626,16 @@ internal class DayNightBtnView(ctx: Context, private val isNight: Boolean) : Vie
 
         fill.color = p.pillBg
         c.drawCircle(cx, cy, r, fill)
-        stroke.color = p.pillBorder
-        stroke.strokeWidth = maxOf(1f, d)
+        stroke.shader = LinearGradient(
+            cx - r, cy - r, cx + r, cy + r,
+            if (isNight) intArrayOf(0xB8D2ECFF.toInt(), 0x3D78B2FF, 0x6EB4DEFF)
+            else intArrayOf(0xFFFFFFFF.toInt(), 0x80C8E0FF.toInt(), 0xE6FFFFFF.toInt()),
+            null,
+            Shader.TileMode.CLAMP,
+        )
+        stroke.strokeWidth = maxOf(1f, 1.3f * d)
         c.drawCircle(cx, cy, r, stroke)
+        stroke.shader = null
 
         if (isNight) {
             stroke.color = 0xFFFFBC54.toInt()
