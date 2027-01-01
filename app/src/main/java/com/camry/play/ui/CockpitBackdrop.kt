@@ -131,7 +131,7 @@ internal class CockpitBackdropDrawable(private val p: Palette) : Drawable() {
             paint.shader = LinearGradient(
                 0f, h * 0.30f, w, h * 0.70f,
                 if (night) intArrayOf(0x6B1E3A8A, 0x5238BDF8, 0x4D8B5CF6)
-                else intArrayOf(0x9EFFFFFF, 0x6193C5FD, 0x57DDD6FE),
+                else intArrayOf(0x9EFFFFFF.toInt(), 0x6193C5FD, 0x57DDD6FE),
                 floatArrayOf(0f, 0.52f, 1f),
                 Shader.TileMode.CLAMP,
             )
@@ -147,7 +147,7 @@ internal class CockpitBackdropDrawable(private val p: Palette) : Drawable() {
             paint.shader = LinearGradient(
                 w * 0.15f, 0f, w, h * 0.55f,
                 if (night) intArrayOf(0x38BAE6FD, 0x423B82F6, 0x38A855F7)
-                else intArrayOf(0xB8FFFFFF, 0x5CBAE6FD, 0x47E0E7FF),
+                else intArrayOf(0xB8FFFFFF.toInt(), 0x5CBAE6FD, 0x47E0E7FF),
                 floatArrayOf(0f, 0.50f, 1f),
                 Shader.TileMode.CLAMP,
             )
