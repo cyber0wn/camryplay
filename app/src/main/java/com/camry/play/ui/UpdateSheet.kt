@@ -95,7 +95,7 @@ fun updateSheet(a: MainActivity): View {
     val titleBox = a.col(2)
     titleBox.add(a.label("软件更新", 34, weight = 500))
     val clientId = UpdateStore.clientId(a)
-    titleBox.add(a.label("当前 CamryPlay ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 设备 ID $clientId", 19, c.mu))
+    titleBox.add(a.label("当前 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ID $clientId", 18, c.mu))
     head.add(titleBox, 0, WRAP, 1f)
     val sourceBtn = head.addZ(a.btn("更新源", R.drawable.ic_sliders, Btn.CTL2) { a.openOverlay(::updateSourceSheet) }, WRAP, 56)
     val uploadBtn = head.addZ(a.btn("手机传包", R.drawable.ic_phone, Btn.CTL2) { a.openOverlay(::uploadSheet) }, WRAP, 56)

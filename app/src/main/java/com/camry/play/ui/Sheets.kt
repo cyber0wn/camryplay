@@ -331,7 +331,13 @@ fun quickSheet(a: MainActivity): View {
     f.put(back)
 
     val sheet = a.col()
-    sheet.background = liquidPill(c.pop, a.dp(24).toFloat(), maxOf(1, a.dpf(1.5f).toInt()), c.isNight)
+    sheet.background = LiquidGlassDrawable(
+        withAlpha(c.pop, 0xFA),
+        withAlpha(c.pop, 0xF2),
+        a.dp(24).toFloat(),
+        maxOf(1f, a.dpf(1.5f)),
+        c.isNight,
+    )
     sheet.setPadding(a.dp(48), a.dp(18), a.dp(48), a.dp(22))
     sheet.elevateCard(6f)
     sheet.isClickable = true

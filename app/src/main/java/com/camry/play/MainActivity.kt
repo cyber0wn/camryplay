@@ -512,13 +512,19 @@ class MainActivity : Activity() {
         if (themeDirty && !projection.active && !UpdateUploadServer.running) build()
     }
 
-    /** 居中的 Liquid Glass 弹出面板，周围压暗。 */
+    /** 居中的 Liquid Glass 弹出面板，周围压暗。高不透明磨砂底避免背后控件透出干扰阅读。 */
     fun modal(width: Int, body: LinearLayout): View {
         val c = Theme.c
         val f = FrameLayout(this)
         f.setBackgroundColor(c.scrim)
         f.isClickable = true
-        body.background = com.camry.play.ui.liquidPill(c.pop, dp(24).toFloat(), maxOf(1, (1.5f * resources.displayMetrics.density).toInt()), c.isNight)
+        body.background = com.camry.play.ui.LiquidGlassDrawable(
+            withAlpha(c.pop, 0xFC),
+            withAlpha(c.pop, 0xF5),
+            dp(24).toFloat(),
+            maxOf(1f, 1.5f * resources.displayMetrics.density),
+            c.isNight,
+        )
         body.setPadding(dp(34), dp(30), dp(34), dp(30))
         body.elevateCard(6f)
         body.isClickable = true
