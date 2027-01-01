@@ -201,12 +201,7 @@ class MainActivity : Activity() {
     /** 「播报降音」照车机的实际情况变了：媒体页和快捷面板上都有这个开关，重画正开着的。不打断传包/更新弹窗。 */
     private fun duckChanged() {
         if (page == MEDIA_PAGE && shell != null) show(page)
-        val make = overlayMaker
-        if (make != null && !UpdateUploadServer.running &&
-            make != ::uploadSheet && make != ::updateSheet && make != ::updateSourceSheet
-        ) {
-            openOverlay(make)
-        }
+        if (overlayMaker === ::quickSheet) openOverlay(::quickSheet)
     }
 
     override fun onPause() {
@@ -220,7 +215,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         if (UpdateUploadServer.running) {
             UpdateUploadServer.stop()
-            if (overlayMaker == ::uploadSheet) closeOverlay()
+            if (overlayMaker === ::uploadSheet) closeOverlay()
         }
         super.onStop()
     }
@@ -471,9 +466,9 @@ class MainActivity : Activity() {
             pendingProjection = false
             if (projection.active) hideProjection()
         } else if (!wasOn) {
-            if (Video.front && !paused) {
-                if (!projection.active) showProjection()
-            } else {
+            if (Video.front && !projection.active && !userLeftProjection) {
+                showProjection()
+            } else if (paused && !userLeftProjection) {
                 pendingProjection = true
             }
         }
@@ -488,9 +483,9 @@ class MainActivity : Activity() {
         if (Session.state != Session.CONNECTED) return
         userLeftProjection = false
         pendingProjection = false
-        closeOverlay()
         projection.active = true
         shell?.visibility = View.GONE
+        closeOverlay()
     }
 
     fun hideProjection() {

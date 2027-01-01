@@ -40,17 +40,21 @@ class Api25Test {
     @Test
     fun disconnectNeedsTwoTaps() {
         val controller = Robolectric.buildActivity(MainActivity::class.java, Intent().putExtra("demo", "ok")).setup()
-        val a = controller.get()
-        fun find(text: String): android.view.View? {
-            val out = ArrayList<android.view.View>()
-            a.window.decorView.findViewsWithText(out, text, android.view.View.FIND_VIEWS_WITH_TEXT)
-            return (out.firstOrNull()?.parent as android.view.View?)
+        try {
+            val a = controller.get()
+            fun find(text: String): android.view.View? {
+                val out = ArrayList<android.view.View>()
+                a.window.decorView.findViewsWithText(out, text, android.view.View.FIND_VIEWS_WITH_TEXT)
+                return (out.firstOrNull()?.parent as android.view.View?)
+            }
+            find("断开")!!.performClick()
+            assertEquals(Session.CONNECTED, Session.state)   // 点一次只是变成「确认断开」
+            find("确认断开")!!.performClick()
+            assertEquals(Session.IDLE, Session.state)
+        } finally {
+            controller.pause().stop().destroy()
+            Session.end()
         }
-        find("断开")!!.performClick()
-        assertEquals(Session.CONNECTED, Session.state)   // 点一次只是变成「确认断开」
-        find("确认断开")!!.performClick()
-        assertEquals(Session.IDLE, Session.state)
-        controller.pause().stop().destroy()
     }
 
     /** 电脑上没有原厂的属性：不猜车型。 */
@@ -60,23 +64,27 @@ class Api25Test {
     @Test
     fun rebootNeedsTwoTaps() {
         val controller = Robolectric.buildActivity(MainActivity::class.java, Intent().putExtra("demo", "ok").putExtra("page", MainActivity.DEBUG_PAGE).putExtra("tab", 0)).setup()
-        val a = controller.get()
-        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-        fun find(text: String): android.view.View? {
-            val out = ArrayList<android.view.View>()
-            a.window.decorView.findViewsWithText(out, text, android.view.View.FIND_VIEWS_WITH_TEXT)
-            return out.firstOrNull()?.parent as android.view.View?
+        try {
+            val a = controller.get()
+            val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            fun find(text: String): android.view.View? {
+                val out = ArrayList<android.view.View>()
+                a.window.decorView.findViewsWithText(out, text, android.view.View.FIND_VIEWS_WITH_TEXT)
+                return out.firstOrNull()?.parent as android.view.View?
+            }
+            find("重启车机")!!.performClick()
+            assertEquals("点一次只是变成确认", null, find("正在重启车机"))
+            main.idleFor(java.time.Duration.ofSeconds(4))
+            assertEquals("3 秒不点就复原", null, find("确认重启"))
+            find("重启车机")!!.performClick()
+            find("确认重启")!!.performClick()
+            // 电脑上没有原厂的 root 服务：真去重启了，所以会说没成
+            val end = System.currentTimeMillis() + 5000
+            while (find("车机没重启") == null && System.currentTimeMillis() < end) { main.idle(); Thread.sleep(5) }
+            org.junit.Assert.assertNotNull(find("车机没重启"))
+        } finally {
+            controller.pause().stop().destroy()
+            Session.end()
         }
-        find("重启车机")!!.performClick()
-        assertEquals("点一次只是变成确认", null, find("正在重启车机"))
-        main.idleFor(java.time.Duration.ofSeconds(4))
-        assertEquals("3 秒不点就复原", null, find("确认重启"))
-        find("重启车机")!!.performClick()
-        find("确认重启")!!.performClick()
-        // 电脑上没有原厂的 root 服务：真去重启了，所以会说没成
-        val end = System.currentTimeMillis() + 5000
-        while (find("车机没重启") == null && System.currentTimeMillis() < end) { main.idle(); Thread.sleep(5) }
-        org.junit.Assert.assertNotNull(find("车机没重启"))
-        controller.pause().stop().destroy()
     }
 }

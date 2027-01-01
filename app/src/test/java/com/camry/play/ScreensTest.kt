@@ -39,6 +39,18 @@ import java.time.Duration
 @Config(sdk = [34], qualifiers = "w1280dp-h720dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
+    private val controllers = ArrayList<org.robolectric.android.controller.ActivityController<MainActivity>>()
+
+    private fun setupActivity(i: Intent = Intent(Intent.ACTION_MAIN)): MainActivity =
+        Robolectric.buildActivity(MainActivity::class.java, i).setup().also { controllers.add(it) }.get()
+
+    @org.junit.After
+    fun tearDown() {
+        for (c in controllers) runCatching { c.pause().stop().destroy() }
+        controllers.clear()
+        Session.end()
+    }
+
     private fun shot(name: String, vararg extras: Pair<String, Any>, tap: String? = null) {
         val i = Intent(Intent.ACTION_MAIN)
         for ((k, v) in extras) if (v is Int) i.putExtra(k, v) else i.putExtra(k, v as String)
@@ -71,7 +83,7 @@ class ScreensTest {
         Hotspot.chip = { if (it == Hotspot.OCCUPIED && inside) null else "没有" }
         try {
             up.setBoolean(null, true)
-            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+            val a = setupActivity()
             fun shows(text: String): Boolean {
                 val out = ArrayList<View>()
                 a.window.decorView.findViewsWithText(out, text, View.FIND_VIEWS_WITH_TEXT)
@@ -101,7 +113,7 @@ class ScreensTest {
     /** 日志页：看着「核心」时，只进「全部」的日志不让列表重画；核心有新的才重画，很长的行只排前面一段。 */
     @Test
     fun logPageRedrawsOnlyWhenItsOwnLinesChange() {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         Prefs[Prefs.DEBUG] = 1
         Logs.clear()
         Logs.core("第一行")
@@ -132,7 +144,7 @@ class ScreensTest {
     }
 
     private fun scroller(page: Int): ScrollView {
-        val a = Robolectric.buildActivity(MainActivity::class.java, Intent().putExtra("demo", "ok").putExtra("page", page)).setup().get()
+        val a = setupActivity(Intent().putExtra("demo", "ok").putExtra("page", page))
         shadowOf(Looper.getMainLooper()).idle()
         fun find(v: View): ScrollView? {
             if (v is ScrollView) return v
@@ -173,7 +185,7 @@ class ScreensTest {
     /** 时间轴：某一段再长也只占一半，别的段看得清；没有哪段过半时还是照实际比例。 */
     @Test
     fun noStageTakesMoreThanHalfOfTheTimeline() {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         fun widths(vararg ms: Int): FloatArray {
             Session.end()
             Session.begin("iPhone", 0)
@@ -202,7 +214,7 @@ class ScreensTest {
     /** 连接中：走完的段马上按这次的用时重排，不再占着上次的宽度。 */
     @Test
     fun finishedStagesTakeThisRunsWidth() {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         Session.end()
         intArrayOf(2700, 1000, 900, 1100).copyInto(Session.prev)
         fun widths(): FloatArray {
@@ -232,7 +244,7 @@ class ScreensTest {
         service.set(null, null)
         Prefs.init(org.robolectric.RuntimeEnvironment.getApplication())
         Prefs[Prefs.CAR_LOOK] = 2
-        Robolectric.buildActivity(MainActivity::class.java).setup()
+        setupActivity()
         val cfg = Info.Config("Toyota", "Camry", "Toyota", "AA:BB:CC:DD:EE:FF", 1280, 720, 200, 30, null, "Toyota")
         val air = AirPlay(cfg, Identity(ByteArray(32), ByteArray(64), "x"), Cast, Chip.mfi, { ByteArray(it) }, Cast)
         Cast.serve(air)
@@ -310,7 +322,7 @@ class ScreensTest {
     /** 界面大小三档：以前选过的大小不变，只是名字变了；去掉的最小一档（0）算「小」。 */
     @Test
     fun sizeKeepsWhatWasChosen() {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         assertEquals("默认是中", 1, a.sizeChoice().sel)
         for ((saved, sel) in listOf(0 to 0, 1 to 0, 2 to 1, 3 to 2)) {
             Prefs[Prefs.UI_SIZE] = saved
@@ -328,13 +340,13 @@ class ScreensTest {
         fun active(a: MainActivity) = MainActivity::class.java.getDeclaredField("projection").apply { isAccessible = true }.get(a)
             .let { it.javaClass.getMethod("getActive").invoke(it) as Boolean }
         Session.end()
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         assertFalse(active(a))
         Session.begin("vivo", 0)
         assertFalse("还在连", active(a))
         Session.reach(Session.STAGES - 1, 1000)
         assertTrue("连上了", active(a))
-        val b = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val b = setupActivity()
         assertTrue("起来以前就连上了", active(b))
         Session.end()
         assertFalse(active(a))
@@ -344,7 +356,7 @@ class ScreensTest {
     /** 不滑就该放得下的页（「导航」「媒体」「设置」要滑，见 [tallPageScrollsToTheEnd]）：显示着顶栏（车机上 71 像素）时最后一行也要整行看得见。 */
     @Test
     fun longPagesFitUnderTheTopBar() {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         MainActivity::class.java.getDeclaredField("topBar").apply { isAccessible = true }.setInt(a, 71)
         Prefs[Prefs.TOP_BAR] = 1
         val page = MainActivity::class.java.getDeclaredField("content").apply { isAccessible = true }.get(a) as ViewGroup
@@ -440,7 +452,7 @@ class ScreensTest {
     /** 换成有线时，让开的那次无线晚一点才断干净：不能把正在连的有线说成失败。 */
     @Test
     fun theWirelessThatGaveWayDoesNotFailTheWired() {
-        Robolectric.buildActivity(MainActivity::class.java).setup()
+        setupActivity()
         val main = shadowOf(Looper.getMainLooper())
         Session.begin("iPhone", 0, true)
         Cast.onSessionEnd("换成有线")
@@ -457,7 +469,7 @@ class ScreensTest {
     /** 有线时左下角和无线一样只写手机名，一般长度的放得下，不截断。 */
     @Test
     fun theWiredPhoneNameFitsInTheSideBar() {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         Session.begin("Somebody的iPhone", 0, true)
         for (i in 1..Session.STAGES) Session.stageDone(i * 700L)
         a.hideProjection()      // 连上会自己进投屏，这里看的是回到应用以后的左下角
@@ -487,7 +499,7 @@ class ScreensTest {
     /** 名字从投屏那边来，只在有线时用。没插 iPhone 时点重试不走有线。 */
     @Test
     fun wiredLearnsThePhoneNameAndRetryNeedsACable() {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         val main = shadowOf(Looper.getMainLooper())
         Session.begin("iPhone", 0, true)
         Cast.onPhone("我的手机")
@@ -504,7 +516,7 @@ class ScreensTest {
     /** 插上线时无线入口刚发出去：先等手机来不来，来了就只充电；用户取消了就不等。 */
     @Test
     fun theCableWaitsForThePhoneThatWasJustInvited() {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val a = setupActivity()
         val main = shadowOf(Looper.getMainLooper())
         val offered = Bluetooth::class.java.getDeclaredField("offered").apply { isAccessible = true }
         fun wait(ms: Long) = main.idleFor(java.time.Duration.ofMillis(ms))
